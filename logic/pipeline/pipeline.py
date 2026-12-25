@@ -260,7 +260,7 @@ def encode(c, vars: dict):
     t = c.type
 
     # Ordering
-    if   t == "before":             return vars[f"slot_{c.left}"] < vars[f"slot_{c.right}"]
+    if   t == "before":             return vars[f"slot_{c.left}"] > vars[f"slot_{c.right}"]
     elif t == "immediately_before": return vars[f"slot_{c.left}"] + 1 == vars[f"slot_{c.right}"]
     elif t == "adjacent":           return Abs(vars[f"slot_{c.left}"] - vars[f"slot_{c.right}"]) == 1
     elif t == "slot_fixed":         return vars[f"slot_{c.entity}"] == c.slot
