@@ -17,7 +17,7 @@ Two parts:
 
 | Step | What happens |
 |---|---|
-| Identify the puzzle type | Which of the three types are in play. Can be skipped by reading the types from the dataset (`USE_GROUND_TRUTH_DOMAINS`), so extraction can be tested without a misclassification skewing the result. |
+| Identify the puzzle type | Which of the three types are in play. Can be skipped by reading the types from the dataset (`--classifier off`), so extraction can be tested without a misclassification skewing the result. |
 | Translate | A schema is built for **just those types**, and the model fills it in under constrained decoding — it can't emit a shape the schema disallows. |
 | Solve | Constraints go to Z3. Each answer choice is tested **on its own**. |
 | Explain | For a wrong choice, Z3 finds the smallest set of clues ruling it out; templates turn that into prose. |
@@ -94,10 +94,9 @@ and `explanation_debug.py` all read from it, so first run `run.py` with `LOG_TO_
 
 | Command | What it does |
 |---|---|
-| `python run.py` | Scores the default models over the test set. Defaults and settings are constants at the top. |
-| `python run.py --baseline gpt-oss:120b-cloud --think high` | Scores only that LLM, answering directly. |
-| `python run.py --pipeline SFT-0.6b-v4` | Scores only that pipeline setup. |
-| `python run.py --pipeline SFT-0.6b-v4 --lsat` | The same on 230 real LSAT questions. Works with `--baseline` too. Run `python ../data/download_lsat.py` first. Results go to `data/benchmark_runs_lsat/`. |
+| `python run.py --baseline gpt-oss:120b-cloud --think high` | Scores that LLM on the test set, answering directly. Other settings are constants at the top of `run.py`. |
+| `python run.py --pipeline SFT-0.6b-v4 --classifier on` | Scores that pipeline setup. `--classifier off` skips the classifier and uses the correct puzzle types from the dataset. |
+| `python run.py --pipeline SFT-0.6b-v4 --classifier on --lsat` | The same on 230 real LSAT questions. Works with `--baseline` too. Run `python ../data/download_lsat.py` first. Results go to `data/benchmark_runs_lsat/`. |
 | `python ../plots/plot_results.py` | Builds the benchmark graphs and tables in `data/plots/` from the files in `data/benchmark_runs/`. |
 | `python repl.py <run_id>` | Ask about one puzzle: `whynot`, `can`, `forces`. `--freetext` for plain English. |
 | `python ../chatbox/chatbox.py` | The same in a browser, at `localhost:8765`. |

@@ -107,12 +107,12 @@ Requires Python 3.12 and [Ollama](https://ollama.com) running locally: every mod
 pip install -r requirements.txt
 cd logic/pipeline
 python run.py --baseline gpt-oss:120b-cloud --think high   # one run per baseline and thinking mode
-python run.py --pipeline SFT-0.6b-v4                       # the pipeline
+python run.py --pipeline SFT-0.6b-v4 --classifier on       # the pipeline
 python ../plots/plot_results.py                            # graphs and tables -> logic/data/plots/
 ```
 
-- For the pipeline run, first set `USE_GROUND_TRUTH_DOMAINS = False` in [run.py](logic/pipeline/run.py), so the classifier picks the domains. Other settings are also constants at the top. Each setup writes one file to [logic/data/benchmark_runs/](logic/data/benchmark_runs/). With `RESUME = True`, a stopped run picks up where it left off.
-- For the RAG pilot, run `python run.py --pipeline qwen3:0.6b` with `USE_GROUND_TRUTH_DOMAINS = True`, once with `USE_RAG = False` and once with `True`. RAG runs write to [logic/data/benchmark_runs_rag/](logic/data/benchmark_runs_rag/). Then `python ../plots/plot_rag_results.py` draws graph 6.
+- `--classifier on` makes the classifier pick each puzzle's types; `off` uses the correct types from the dataset. Other settings are constants at the top of [run.py](logic/pipeline/run.py). Each setup writes one file to [logic/data/benchmark_runs/](logic/data/benchmark_runs/). With `RESUME = True`, a stopped run picks up where it left off.
+- For the RAG pilot, run `python run.py --pipeline qwen3:0.6b --classifier off`, once with `USE_RAG = False` and once with `True`. RAG runs write to [logic/data/benchmark_runs_rag/](logic/data/benchmark_runs_rag/). Then `python ../plots/plot_rag_results.py` draws graph 6.
 
 ## Repo layout
 

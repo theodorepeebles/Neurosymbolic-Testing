@@ -7,11 +7,11 @@ extraction stored in the row, and logs a full per-row comparison into sft_test.d
 
 When every row has been processed, sft_test.db is fully populated for analysis.
 
-    python run.py                                              the defaults (DEFAULT_* below)
-    python run.py --baseline gpt-oss:120b-cloud --think high   only this direct-LLM baseline
-    python run.py --pipeline SFT-0.6b-v4                       only this MODEL_SETS entry
-    python run.py --pipeline SFT-0.6b-v4 --lsat                the same, on real LSAT questions
+    python run.py --baseline gpt-oss:120b-cloud --think high     a direct-LLM baseline
+    python run.py --pipeline SFT-0.6b-v4 --classifier on         a MODEL_SETS entry
+    python run.py --pipeline SFT-0.6b-v4 --classifier on --lsat  the same, on real LSAT questions
 
+There are no default setups: each run needs --baseline, --pipeline or both.
 The other settings are constants below. Importing this file runs nothing.
 """
 
@@ -39,12 +39,6 @@ import attribution
 # ── CONFIG ─────────────────────────────────────────────────────────────────────
 # How many test examples to run. None = all of them.
 NUM_TEST_EXAMPLES = None
-
-# True: skip the classifier and feed each problem's ground-truth active_domains
-# (from sft_test.jsonl) into the pipeline, so domains are always correct.
-# False: predict domains at runtime with each MODEL_SETS entry's classifier_llm.
-# LSAT questions have no ground-truth domains, so --lsat always uses the classifier.
-USE_GROUND_TRUTH_DOMAINS = True
 
 # True: non-finetuned extraction models get the 3 most similar training puzzles (with gold
 # JSON) as prompt examples instead of the static ones (see rag.py). Fine-tuned models are
@@ -81,11 +75,6 @@ MODEL_SETS = [
         "formatting_llm": "qwen3:8b",
     },
 ]
-
-# What a plain `python run.py` runs. Either list can be empty.
-DEFAULT_PIPELINES = ["qwen3:0.6b"]
-# Direct-LLM baselines, each run once per problem. "think": True, False, "low" or "high".
-DEFAULT_BASELINES = [{"model": "nemotron-3-nano:30b-cloud", "think": True}]
 
 THINK_OPTIONS = {"on": True, "off": False, "low": "low", "high": "high"}
 
@@ -205,22 +194,29 @@ def think_problem(model: str, think) -> str | None:
 
 
 def choose_setups(argv: list[str] | None = None) -> tuple[list[dict], list[dict], bool]:
-    """Read the command-line options and return (baselines, model_sets, lsat). lsat is True
-    to run them on the LSAT questions instead of sft_test.jsonl."""
+    """Read the command-line options and return (baselines, model_sets, lsat).
+    Each model set gets a "use_classifier" key from --classifier. lsat is True to run on the
+    LSAT questions instead of sft_test.jsonl."""
     parser = argparse.ArgumentParser(
-        description="Score the pipeline and direct-LLM baselines on the test set. "
-                    "With no options, runs the defaults set at the top of this file.")
-    parser.add_argument("--baseline", metavar="MODEL", help="run only this direct-LLM baseline (needs --think)")
+        description="Score the pipeline, a direct-LLM baseline, or both on the test set.")
+    parser.add_argument("--baseline", metavar="MODEL", help="run this direct-LLM baseline (needs --think)")
     parser.add_argument("--think", choices=THINK_OPTIONS, help="thinking mode for --baseline")
-    parser.add_argument("--pipeline", metavar="NAME", help="run only this MODEL_SETS entry")
+    parser.add_argument("--pipeline", metavar="NAME", help="run this MODEL_SETS entry (needs --classifier)")
+    parser.add_argument("--classifier", choices=["on", "off"],
+                        help="for --pipeline. on: the classifier predicts each puzzle's domains. "
+                             "off: use the ground-truth domains from the test set")
     parser.add_argument("--lsat", action="store_true",
                         help="use real LSAT questions (get them with data/download_lsat.py)")
     args = parser.parse_args(argv)
 
     if (args.baseline is None) != (args.think is None):
         parser.error("--baseline and --think go together")
+    if (args.pipeline is None) != (args.classifier is None):
+        parser.error("--pipeline and --classifier go together")
     if args.baseline is None and args.pipeline is None:
-        return DEFAULT_BASELINES, [find_model_set(name) for name in DEFAULT_PIPELINES], args.lsat
+        parser.error("nothing to run: use --pipeline, --baseline or both")
+    if args.lsat and args.classifier == "off":
+        parser.error("--lsat needs --classifier on: LSAT questions have no ground-truth domains")
 
     baselines, model_sets = [], []
     if args.baseline is not None:
@@ -234,7 +230,7 @@ def choose_setups(argv: list[str] | None = None) -> tuple[list[dict], list[dict]
         if ms is None:
             names = ", ".join(m.get("short") or m["name"] for m in MODEL_SETS)
             parser.error(f"no pipeline setup named {args.pipeline!r} (choose from: {names})")
-        model_sets = [ms]
+        model_sets = [{**ms, "use_classifier": args.classifier == "on"}]
     return baselines, model_sets, args.lsat
 
 
@@ -250,7 +246,7 @@ def open_benchmarks(baselines: list[dict], model_sets: list[dict], lsat: bool = 
             paths[label], done_ids[label] = start_benchmark_file(filename, benchmark_dir), set()
 
     for ms in model_sets:
-        cls = None if USE_GROUND_TRUTH_DOMAINS and not lsat else ms["classifier_llm"]
+        cls = ms["classifier_llm"] if ms["use_classifier"] else None
         name = (ms.get("short") or ms["name"]) + ("-RAG" if uses_rag(ms) else "")
         open_one(ms["name"], pipeline_filename(name, cls),
                  BENCHMARK_LSAT_DIR if lsat else BENCHMARK_RAG_DIR if uses_rag(ms) else BENCHMARK_DIR)
@@ -300,7 +296,7 @@ def run_pipeline(ms: dict, row: dict, run_id: str, gt: str | None, benchmark_pat
     problem        = row["problem_text"]
     active_domains = row["active_domains"]
     gold           = row["gold"]
-    use_gt_domains = USE_GROUND_TRUTH_DOMAINS and active_domains is not None
+    use_classifier = ms["use_classifier"]
 
     print(f"  --- NS extract [{ms['name']}] ---")
 
@@ -318,7 +314,7 @@ def run_pipeline(ms: dict, row: dict, run_id: str, gt: str | None, benchmark_pat
             problem,
             extract_fn,
             active_domains=active_domains,
-            use_ground_truth_domains=use_gt_domains,
+            use_ground_truth_domains=not use_classifier,
             classifier_model=ms["classifier_llm"],
             formatter_model=ms["formatting_llm"],
             verbalize=True,
@@ -398,7 +394,7 @@ def run_pipeline(ms: dict, row: dict, run_id: str, gt: str | None, benchmark_pat
         verified = ([l for l, v in ns["question_results"][0].items() if v]
                     if ns.get("question_results") else [])
         predicted_domains = classifier_correct = None
-        if not use_gt_domains:
+        if use_classifier:
             predicted_domains = ns.get("active_domains")  # missing if the classifier failed
             if active_domains is not None:
                 classifier_correct = (predicted_domains is not None
@@ -417,7 +413,7 @@ def run_pipeline(ms: dict, row: dict, run_id: str, gt: str | None, benchmark_pat
             "predicted_domains":  predicted_domains,
             "correct_domains":    active_domains,
             "classifier_correct": classifier_correct,
-            "classifier_model":   None if use_gt_domains else ms["classifier_llm"],
+            "classifier_model":   ms["classifier_llm"] if use_classifier else None,
             "cls_in_tok":         cls_usage["in_tok"],
             "cls_out_tok":        cls_usage["out_tok"],
             "extraction_model":   ms["extraction_llm"],
@@ -428,7 +424,7 @@ def run_pipeline(ms: dict, row: dict, run_id: str, gt: str | None, benchmark_pat
 
     print(f"  Z3: {z3_status} \n correct: {ns_correct}  "
           f"exact_global_match: {metrics.get('exact_global_constraint_match')} \n  ({gen_ms} ms)")
-    if not use_gt_domains:
+    if use_classifier:
         print(usage_line("Classifier", ms["classifier_llm"], ns["classifier_usage"]))
     print(usage_line("Extraction", ms["extraction_llm"], ns["extraction_usage"]))
     if ns.get("formatted_output"):

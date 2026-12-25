@@ -22,43 +22,53 @@ def test_import_does_not_start_a_benchmark():
 
 # ── command-line options ──────────────────────────────────────────────────────
 
-def test_no_options_runs_the_defaults():
-    baselines, model_sets, lsat = run.choose_setups([])
-    assert baselines == run.DEFAULT_BASELINES
-    assert [ms["name"] for ms in model_sets] == run.DEFAULT_PIPELINES
-    assert lsat is False
-
-
 @pytest.mark.parametrize("model, option, think", [
     ("gpt-oss:120b-cloud", "high", "high"),
     ("gemma4:31b-cloud", "on", True),
     ("gemma4:31b-cloud", "off", False),
 ])
 def test_baseline_option_runs_only_that_baseline(model, option, think):
-    baselines, model_sets, _ = run.choose_setups(["--baseline", model, "--think", option])
+    baselines, model_sets, lsat = run.choose_setups(["--baseline", model, "--think", option])
     assert baselines == [{"model": model, "think": think}]
     assert model_sets == []
+    assert lsat is False
 
 
-def test_pipeline_option_runs_only_that_pipeline():
-    baselines, model_sets, _ = run.choose_setups(["--pipeline", "SFT-0.6b-v4"])
+@pytest.mark.parametrize("option, use_classifier", [("on", True), ("off", False)])
+def test_pipeline_option_runs_only_that_pipeline(option, use_classifier):
+    baselines, model_sets, lsat = run.choose_setups(["--pipeline", "SFT-0.6b-v4", "--classifier", option])
     assert baselines == []
-    assert [ms["name"] for ms in model_sets] == ["SFT_Extraction_Qwen3_0.6b-v4"]
+    assert [(ms["name"], ms["use_classifier"]) for ms in model_sets] == [
+        ("SFT_Extraction_Qwen3_0.6b-v4", use_classifier)]
+    assert lsat is False
 
 
-def test_lsat_option_combines_with_a_setup():
-    baselines, model_sets, lsat = run.choose_setups(["--pipeline", "SFT-0.6b-v4", "--lsat"])
-    assert baselines == []
-    assert [ms["name"] for ms in model_sets] == ["SFT_Extraction_Qwen3_0.6b-v4"]
+def test_pipeline_baseline_and_lsat_combine():
+    baselines, model_sets, lsat = run.choose_setups(
+        ["--pipeline", "SFT-0.6b-v4", "--classifier", "on", "--baseline", "gemma4:31b-cloud", "--think", "on", "--lsat"])
+    assert len(baselines) == len(model_sets) == 1
     assert lsat is True
 
 
+def test_classifier_option_sets_the_results_filename(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "BENCHMARK_DIR", str(tmp_path))
+    for option in ("on", "off"):
+        run.open_benchmarks(*run.choose_setups(["--pipeline", "SFT-0.6b-v4", "--classifier", option]))
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "ns__SFT-0.6b-v4__cls-gt.jsonl", "ns__SFT-0.6b-v4__cls-qwen3-4b-q4_K_M.jsonl"]
+
+
 @pytest.mark.parametrize("options, message", [
-    (["--baseline", "gemma4:31b-cloud"], "go together"),
-    (["--think", "high"], "go together"),
+    ([], "nothing to run"),
+    (["--lsat"], "nothing to run"),
+    (["--baseline", "gemma4:31b-cloud"], "--baseline and --think go together"),
+    (["--think", "high"], "--baseline and --think go together"),
+    (["--pipeline", "SFT-0.6b-v4"], "--pipeline and --classifier go together"),
+    (["--classifier", "on"], "--pipeline and --classifier go together"),
+    (["--pipeline", "SFT-0.6b-v4", "--classifier", "off", "--lsat"], "--lsat needs --classifier on"),
     (["--baseline", "gpt-oss:120b-cloud", "--think", "off"], "--think low or --think high"),
     (["--baseline", "nemotron-3-super:cloud", "--think", "off"], "use --think on"),
-    (["--pipeline", "no-such-setup"], "no pipeline setup named"),
+    (["--pipeline", "no-such-setup", "--classifier", "on"], "no pipeline setup named"),
 ])
 def test_bad_options_are_rejected(options, message, capsys):
     with pytest.raises(SystemExit):
