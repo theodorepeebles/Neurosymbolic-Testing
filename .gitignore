@@ -1,3 +1,4 @@
 logic/docs/baseline_comparison_plan.md
 __pycache__/
 .env
+logic/data/ar_lsat_test.json
