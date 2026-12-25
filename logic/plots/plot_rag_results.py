@@ -8,8 +8,8 @@ Usage (from logic/plots/):
     python plot_rag_results.py             # writes data/plots/6_rag_vs_no_rag.png
 
 Reads:
-    data/demo_runs/ns__qwen3-0.6b__cls-gt.jsonl          no RAG (static prompt examples)
-    data/demo_runs_rag/ns__qwen3-0.6b-RAG__cls-gt.jsonl  RAG (3 retrieved training puzzles)
+    data/benchmark_runs/ns__qwen3-0.6b__cls-gt.jsonl          no RAG (static prompt examples)
+    data/benchmark_runs_rag/ns__qwen3-0.6b-RAG__cls-gt.jsonl  RAG (3 retrieved training puzzles)
 
 Error bars are 95% intervals: Wilson for accuracy, bootstrap over problems for the averages.
 The p-value is an exact McNemar test on the shared problems.
@@ -23,12 +23,12 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import FixedLocator, FuncFormatter, MaxNLocator, PercentFormatter
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pipeline"))
-from benchmark_logger import DEMO_DIR, DEMO_RAG_DIR, load_demo_file
+from benchmark_logger import BENCHMARK_DIR, BENCHMARK_RAG_DIR, load_benchmark_file
 from plot_results import (PLOTS_DIR, INK, INK2, BASE_BAR, PIPE, wilson, mcnemar_exact,
                           fmt_p, style, footnote, save)
 
-NO_RAG_PATH = os.path.join(DEMO_DIR, "ns__qwen3-0.6b__cls-gt.jsonl")
-RAG_PATH = os.path.join(DEMO_RAG_DIR, "ns__qwen3-0.6b-RAG__cls-gt.jsonl")
+NO_RAG_PATH = os.path.join(BENCHMARK_DIR, "ns__qwen3-0.6b__cls-gt.jsonl")
+RAG_PATH = os.path.join(BENCHMARK_RAG_DIR, "ns__qwen3-0.6b-RAG__cls-gt.jsonl")
 
 
 def outcome(row: dict) -> str:
@@ -110,8 +110,8 @@ def main() -> None:
         if not os.path.exists(p):
             sys.exit(f"Missing results file: {os.path.normpath(p)}")
 
-    no_rag = {r["problem_id"]: r for r in load_demo_file(NO_RAG_PATH)}
-    rag = {r["problem_id"]: r for r in load_demo_file(RAG_PATH)}
+    no_rag = {r["problem_id"]: r for r in load_benchmark_file(NO_RAG_PATH)}
+    rag = {r["problem_id"]: r for r in load_benchmark_file(RAG_PATH)}
     shared = sorted(set(no_rag) & set(rag))
     rng = np.random.default_rng(0)
     s_no = summarize([no_rag[i] for i in shared], rng)

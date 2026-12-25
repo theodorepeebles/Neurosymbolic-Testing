@@ -1,10 +1,10 @@
 """
 Graphs and tables comparing the NS pipeline against direct-LLM baselines, built from the
-demo JSONL files run.py writes (one file per setup, one line per problem).
+benchmark JSONL files run.py writes (one file per setup, one line per problem).
 
 Usage (from logic/plots/):
-    python plot_results.py                     # every file in data/demo_runs/ except EXCLUDE
-    python plot_results.py FILE.jsonl ...      # only these (bare names are looked up in data/demo_runs/)
+    python plot_results.py                     # every file in data/benchmark_runs/ except EXCLUDE
+    python plot_results.py FILE.jsonl ...      # only these (bare names are looked up in data/benchmark_runs/)
     python plot_results.py --out SOME_DIR      # write somewhere other than data/plots/
 
 Writes:
@@ -41,11 +41,11 @@ from matplotlib.lines import Line2D
 from matplotlib.ticker import FixedLocator, FuncFormatter, LogLocator, MaxNLocator, PercentFormatter
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pipeline"))
-from benchmark_logger import DEMO_DIR, short_name, load_demo_file
-from demo_summary import resolve, row_cost
+from benchmark_logger import BENCHMARK_DIR, short_name, load_benchmark_file
+from benchmark_summary import resolve, row_cost
 from pricing import PRICING
 
-PLOTS_DIR = os.path.normpath(os.path.join(DEMO_DIR, "..", "plots"))
+PLOTS_DIR = os.path.normpath(os.path.join(BENCHMARK_DIR, "..", "plots"))
 
 # Result files skipped by default (passing a file by name still includes it).
 EXCLUDE = {
@@ -135,7 +135,7 @@ class Run:
     def __init__(self, path: str):
         self.path = path
         self.file = os.path.basename(path)
-        self.rows = load_demo_file(path)
+        self.rows = load_benchmark_file(path)
         self.n = len(self.rows)
         self.is_pipeline = "cls_in_tok" in self.rows[0]
 
@@ -212,7 +212,7 @@ def load_runs(paths: list[str]) -> list[Run]:
     runs = []
     for p in paths:
         full = resolve(p)
-        if not load_demo_file(full):
+        if not load_benchmark_file(full):
             print(f"  skipping {os.path.basename(full)}: empty")
             continue
         runs.append(Run(full))
@@ -708,14 +708,14 @@ def headline(runs, ref) -> None:
 def main() -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    ap = argparse.ArgumentParser(description="Graphs + tables for demo benchmark runs.")
-    ap.add_argument("files", nargs="*", help="result files (default: every .jsonl in data/demo_runs/)")
+    ap = argparse.ArgumentParser(description="Graphs + tables for benchmark runs.")
+    ap.add_argument("files", nargs="*", help="result files (default: every .jsonl in data/benchmark_runs/)")
     ap.add_argument("--out", default=PLOTS_DIR, help=f"output folder (default: {PLOTS_DIR})")
     ap.add_argument("--boot", type=int, default=5000, help="bootstrap resamples for error bars")
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
 
-    paths = args.files or sorted(p for p in glob.glob(os.path.join(DEMO_DIR, "*.jsonl"))
+    paths = args.files or sorted(p for p in glob.glob(os.path.join(BENCHMARK_DIR, "*.jsonl"))
                                  if os.path.basename(p) not in EXCLUDE)
     runs = load_runs(paths)
     if not runs:

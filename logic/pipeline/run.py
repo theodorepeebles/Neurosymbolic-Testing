@@ -24,8 +24,8 @@ from pipeline import (
 from pricing import cost
 from validators import build_hybrid_schema
 from logger import init_db, log_attempt
-from benchmark_logger import (start_demo_file, resume_demo_file, load_demo_file, log_demo,
-                              pipeline_filename, baseline_filename, DEMO_DIR, DEMO_RAG_DIR)
+from benchmark_logger import (start_benchmark_file, resume_benchmark_file, load_benchmark_file, log_benchmark,
+                              pipeline_filename, baseline_filename, BENCHMARK_DIR, BENCHMARK_RAG_DIR)
 import eval_metrics
 import attribution
 
@@ -42,7 +42,7 @@ USE_GROUND_TRUTH_DOMAINS = True
 
 # True: non-finetuned extraction models get the 3 most similar training puzzles (with gold
 # JSON) as prompt examples instead of the static ones (see rag.py). Fine-tuned models are
-# unaffected. RAG runs are saved to data/demo_runs_rag/ with a -RAG suffix.
+# unaffected. RAG runs are saved to data/benchmark_runs_rag/ with a -RAG suffix.
 USE_RAG = True
 
 # Direct-LLM baselines, each run once per problem (not tied to a MODEL_SETS entry).
@@ -65,9 +65,9 @@ BASELINE_MODELS = [
 
 LOG_TO_DB = False
 
-# Write one JSONL file per setup (pipeline model set / baseline) to data/demo_runs/,
-# one line per problem. Summarize with: python ../plots/demo_summary.py FILE.jsonl [FILE.jsonl ...]
-LOG_TO_DEMO = True
+# Write one JSONL file per setup (pipeline model set / baseline) to data/benchmark_runs/,
+# one line per problem. Summarize with: python ../plots/benchmark_summary.py FILE.jsonl [FILE.jsonl ...]
+LOG_TO_BENCHMARK = True
 
 # True: keep each setup's existing file and skip problems already in it, so a run stopped
 # with Ctrl+C picks up where it left off. False: empty the file and start that setup over.
@@ -85,7 +85,7 @@ MODEL_SETS = [
     # Commented out for baseline-only runs, so the pipeline isn't rerun and its results file isn't emptied.
     #   {
     #     "name": "SFT_Extraction_Qwen3_0.6b-v4",
-    #     "short": "SFT-0.6b-v4",   # used in the demo filename
+    #     "short": "SFT-0.6b-v4",   # used in the benchmark filename
     #     "classifier_llm": "qwen3:4b-q4_K_M",  # see tests/classifier_compare_results.md
     #     "extraction_llm": "SFT_Extraction_Qwen3_0.6b-v4",
     #     "formatting_llm": "qwen3:8b",
@@ -160,28 +160,28 @@ def baseline_label(b: dict) -> str:
 if LOG_TO_DB:
     init_db()
 
-# One demo file per setup. With RESUME, existing results are kept and done_ids[label]
+# One benchmark file per setup. With RESUME, existing results are kept and done_ids[label]
 # holds the problems already in the file, which are skipped below.
-demo_paths = {}
+benchmark_paths = {}
 done_ids = {}
 
-def open_demo(label: str, filename: str, demo_dir: str = DEMO_DIR) -> None:
+def open_benchmark(label: str, filename: str, benchmark_dir: str = BENCHMARK_DIR) -> None:
     if RESUME:
-        demo_paths[label], done_ids[label] = resume_demo_file(filename, demo_dir)
+        benchmark_paths[label], done_ids[label] = resume_benchmark_file(filename, benchmark_dir)
     else:
-        demo_paths[label], done_ids[label] = start_demo_file(filename, demo_dir), set()
+        benchmark_paths[label], done_ids[label] = start_benchmark_file(filename, benchmark_dir), set()
 
-if LOG_TO_DEMO:
+if LOG_TO_BENCHMARK:
     for ms in MODEL_SETS:
         cls = None if USE_GROUND_TRUTH_DOMAINS else ms["classifier_llm"]
         name = (ms.get("short") or ms["name"]) + ("-RAG" if uses_rag(ms) else "")
-        open_demo(ms["name"], pipeline_filename(name, cls),
-                  DEMO_RAG_DIR if uses_rag(ms) else DEMO_DIR)
+        open_benchmark(ms["name"], pipeline_filename(name, cls),
+                       BENCHMARK_RAG_DIR if uses_rag(ms) else BENCHMARK_DIR)
     if RUN_BASELINE:
         for b in BASELINE_MODELS:
-            open_demo(baseline_label(b), baseline_filename(b["model"], b["think"]))
-    for label, p in demo_paths.items():
-        print(f"Demo log: {os.path.normpath(p)}  ({len(done_ids[label])} already done)")
+            open_benchmark(baseline_label(b), baseline_filename(b["model"], b["think"]))
+    for label, p in benchmark_paths.items():
+        print(f"Benchmark log: {os.path.normpath(p)}  ({len(done_ids[label])} already done)")
 
 
 def already_done(label: str, run_id: str) -> bool:
@@ -235,8 +235,8 @@ for i, row in enumerate(test_rows, 1):
               f"({baseline_ms} ms)" + (f"  note: {baseline_error}" if baseline_error else ""))
         print(usage_line("Baseline", b["model"], baseline_usage))
 
-        if LOG_TO_DEMO:
-            log_demo(demo_paths[label], {
+        if LOG_TO_BENCHMARK:
+            log_benchmark(benchmark_paths[label], {
                 "problem_id":     run_id,
                 "answer":         baseline_answer,
                 "correct_answer": gt,
@@ -339,7 +339,7 @@ for i, row in enumerate(test_rows, 1):
         if LOG_TO_DB:
             log_attempt(db_row)
 
-        if LOG_TO_DEMO:
+        if LOG_TO_BENCHMARK:
             cls_usage, ext_usage = ns["classifier_usage"], ns["extraction_usage"]
             verified = ([l for l, v in ns["question_results"][0].items() if v]
                         if ns.get("question_results") else [])
@@ -350,7 +350,7 @@ for i, row in enumerate(test_rows, 1):
                 classifier_correct = (predicted_domains is not None
                                       and set(predicted_domains) == set(active_domains))
             formatted = ns.get("formatted_output") or ""
-            log_demo(demo_paths[ms["name"]], {
+            log_benchmark(benchmark_paths[ms["name"]], {
                 "problem_id":         run_id,
                 # One verified label is the answer; several (ambiguous extraction) are joined.
                 "answer":             ",".join(verified) or None,
@@ -407,24 +407,24 @@ def print_accuracy(label: str, count: int, n: int) -> None:
     pct = (count / n * 100) if n else 0
     print(f"  {label:<{col_w}}  {f'{count}/{n}':<10}  {pct:.1f}%")
 
-# With demo logging on, count from each setup's file so a resumed run reports every
+# With benchmark logging on, count from each setup's file so a resumed run reports every
 # problem in the file, not just the ones run this session.
 for ms in MODEL_SETS:
-    if LOG_TO_DEMO:
-        rows = load_demo_file(demo_paths[ms["name"]])
+    if LOG_TO_BENCHMARK:
+        rows = load_benchmark_file(benchmark_paths[ms["name"]])
         print_accuracy(ms["name"], sum(1 for r in rows if r["correct"]), len(rows))
     else:
         count = sum(1 for r in results if r["ns_results"].get(ms["name"], {}).get("ns_correct") is True)
         print_accuracy(ms["name"], count, total)
 
 for label in baseline_labels:
-    if LOG_TO_DEMO:
-        rows = load_demo_file(demo_paths[label])
+    if LOG_TO_BENCHMARK:
+        rows = load_benchmark_file(benchmark_paths[label])
         print_accuracy(label, sum(1 for r in rows if r["correct"]), len(rows))
     else:
         count = sum(1 for r in results if r["baseline_correct"].get(label) is True)
         print_accuracy(label, count, total)
 
-if LOG_TO_DEMO:
+if LOG_TO_BENCHMARK:
     print("\nCompare runs with:")
-    print("  python ../plots/demo_summary.py " + " ".join(os.path.basename(p) for p in demo_paths.values()))
+    print("  python ../plots/benchmark_summary.py " + " ".join(os.path.basename(p) for p in benchmark_paths.values()))

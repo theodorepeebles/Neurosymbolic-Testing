@@ -1,7 +1,7 @@
 """
 One-off script: save the real model outputs for the 10 replay-demo puzzles.
 
-The source eval run (data/demo_runs/ns__SFT-0.6b-v4__cls-qwen3-4b-q4_K_M.jsonl) kept each
+The source eval run (data/benchmark_runs/ns__SFT-0.6b-v4__cls-qwen3-4b-q4_K_M.jsonl) kept each
 puzzle's answer and token counts but not what the models wrote. This script reruns the two
 model calls for the 10 demo puzzles, with the same models and settings as that run, and saves
 only what the models produced (predicted domains, raw extraction JSON, token counts, timing)
@@ -56,7 +56,7 @@ EXTRACTION_FINETUNED = True
 
 MAX_CLASSIFIER_ATTEMPTS = 10
 
-RUN_PATH = os.path.join(DATA_DIR, "demo_runs", SOURCE_RUN)
+RUN_PATH = os.path.join(DATA_DIR, "benchmark_runs", SOURCE_RUN)
 TEST_SET_PATH = os.path.join(DATA_DIR, "sft_test.jsonl")
 OUT_PATH = os.path.join(DATA_DIR, "demo_model_outputs.json")
 

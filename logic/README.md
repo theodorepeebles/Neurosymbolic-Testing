@@ -74,7 +74,7 @@ generate → split → train → test → analyse
 - **[NS_training.ipynb](training/NS_training.ipynb)** fine-tunes Qwen3-0.6B in Colab on the training half only, splitting
   again internally for validation so training, validation and test stay disjoint.
 - **[run.py](pipeline/run.py)** scores the trained model against the held-out half,
-  writing one result line per puzzle to `data/demo_runs/`. With `LOG_TO_DB = True` (off by
+  writing one result line per puzzle to `data/benchmark_runs/`. With `LOG_TO_DB = True` (off by
   default), it also compares the model's extraction to the known-correct one field by field
   and writes a detailed row per puzzle into `sft_test.db`.
 - **[analyze.py](eval/analyze.py)** fits a decision tree over those rows to find
@@ -95,7 +95,7 @@ and `explanation_debug.py` all read from it, so first run `run.py` with `LOG_TO_
 | Command | What it does |
 |---|---|
 | `python run.py` | Scores the model over the test set. Settings are constants at the top. |
-| `python ../plots/plot_results.py` | Builds the benchmark graphs and tables in `data/plots/` from the files in `data/demo_runs/`. |
+| `python ../plots/plot_results.py` | Builds the benchmark graphs and tables in `data/plots/` from the files in `data/benchmark_runs/`. |
 | `python repl.py <run_id>` | Ask about one puzzle: `whynot`, `can`, `forces`. `--freetext` for plain English. |
 | `python ../chatbox/chatbox.py` | The same in a browser, at `localhost:8765`. |
 | `python ../eval/analyze.py` | Finds failure patterns in `sft_test.db`. |

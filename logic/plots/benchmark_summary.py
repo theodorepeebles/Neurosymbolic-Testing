@@ -1,10 +1,10 @@
 """
-Comparison table for demo benchmark runs (the JSONL files written by run.py with LOG_TO_DEMO).
+Comparison table for benchmark runs (the JSONL files written by run.py with LOG_TO_BENCHMARK).
 
 Usage (from logic/plots/):
-    python demo_summary.py ns__SFT-0.6b-v4__cls-qwen3-8b.jsonl baseline__gpt-oss-120b__think-on.jsonl
+    python benchmark_summary.py ns__SFT-0.6b-v4__cls-qwen3-8b.jsonl baseline__gpt-oss-120b__think-on.jsonl
 
-A bare filename is looked up in data/demo_runs/ if it isn't found as given.
+A bare filename is looked up in data/benchmark_runs/ if it isn't found as given.
 Prints one row per file, using only the common fields. Cost columns show "n/a" when a
 model in the file has no price filled in pricing.py.
 """
@@ -14,17 +14,17 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pipeline"))
-from benchmark_logger import DEMO_DIR
+from benchmark_logger import BENCHMARK_DIR
 from pricing import cost
 
 
 def resolve(path: str) -> str:
     if os.path.exists(path):
         return path
-    in_demo_dir = os.path.join(DEMO_DIR, path)
-    if os.path.exists(in_demo_dir):
-        return in_demo_dir
-    raise FileNotFoundError(f"{path} (also looked in {os.path.normpath(DEMO_DIR)})")
+    in_benchmark_dir = os.path.join(BENCHMARK_DIR, path)
+    if os.path.exists(in_benchmark_dir):
+        return in_benchmark_dir
+    raise FileNotFoundError(f"{path} (also looked in {os.path.normpath(BENCHMARK_DIR)})")
 
 
 def load(path: str) -> list[dict]:
@@ -94,7 +94,7 @@ def print_table(named: list[tuple[str, dict]]) -> None:
 
 def main(paths: list[str]) -> None:
     if not paths:
-        sys.exit("usage: python demo_summary.py FILE.jsonl [FILE.jsonl ...]")
+        sys.exit("usage: python benchmark_summary.py FILE.jsonl [FILE.jsonl ...]")
     named = []
     for p in paths:
         full = resolve(p)

@@ -79,7 +79,7 @@ A separate experiment: can the *base* Qwen3-0.6B, without fine-tuning, extract b
 - **Cost:** about 2.8× the input tokens (1,218 → 3,361) and 2× the time per puzzle (7.7 s → 15.4 s).
 - **For scale:** the fine-tuned 0.6B in the main pipeline scores 91.1%.
 
-**Why it seems to help.** A model this small mostly extracts by copying its examples. With the static prompt, the only example is a made-up Alice/Bob/Carol puzzle, and the base model sometimes copies it outright. In one [traced puzzle](logic/data/demo_runs_rag/rag_vs_norag_trace.md), it got every constraint right but reused the example's answer choices ("Bob is in slot 2") and left one person out, which crashed the Z3 step. With RAG, the examples are nearly the same puzzle with different names, so copying their structure gives nearly the right JSON. They also show each puzzle's text next to its JSON, so the model can see how each sentence becomes a constraint. This would also explain why single-type puzzles gain the most: they have close matches in the training set, and mixed puzzles have fewer.
+**Why it seems to help.** A model this small mostly extracts by copying its examples. With the static prompt, the only example is a made-up Alice/Bob/Carol puzzle, and the base model sometimes copies it outright. In one [traced puzzle](logic/data/benchmark_runs_rag/rag_vs_norag_trace.md), it got every constraint right but reused the example's answer choices ("Bob is in slot 2") and left one person out, which crashed the Z3 step. With RAG, the examples are nearly the same puzzle with different names, so copying their structure gives nearly the right JSON. They also show each puzzle's text next to its JSON, so the model can see how each sentence becomes a constraint. This would also explain why single-type puzzles gain the most: they have close matches in the training set, and mixed puzzles have fewer.
 
 **Caveat:** the test puzzles come from the same generator as the training puzzles, so a close match always exists. This shows RAG helps on puzzles like the training set. It doesn't yet show it helps on puzzles written in other words.
 
@@ -99,7 +99,7 @@ Output tokens per problem, thinking included:
 
 ## Reproduce the results
 
-> **The fine-tuned model is not on GitHub.** The `SFT_Extraction_Qwen3_0.6b-v4` weights (~610 MB) are excluded from this repo. A fresh clone can rerun the baselines and rebuild every graph and table from the saved results in [logic/data/demo_runs/](logic/data/demo_runs/). To rerun the pipeline itself, you first need to retrain the model with [NS_training.ipynb](logic/training/NS_training.ipynb) on Colab (its packages are listed in [training-requirements.txt](training-requirements.txt)), then import the GGUF file it writes into Ollama under the name the code expects: `ollama create SFT_Extraction_Qwen3_0.6b-v4 -f Modelfile`, with a Modelfile whose `FROM` line points at the GGUF.
+> **The fine-tuned model is not on GitHub.** The `SFT_Extraction_Qwen3_0.6b-v4` weights (~610 MB) are excluded from this repo. A fresh clone can rerun the baselines and rebuild every graph and table from the saved results in [logic/data/benchmark_runs/](logic/data/benchmark_runs/). To rerun the pipeline itself, you first need to retrain the model with [NS_training.ipynb](logic/training/NS_training.ipynb) on Colab (its packages are listed in [training-requirements.txt](training-requirements.txt)), then import the GGUF file it writes into Ollama under the name the code expects: `ollama create SFT_Extraction_Qwen3_0.6b-v4 -f Modelfile`, with a Modelfile whose `FROM` line points at the GGUF.
 
 Requires Python 3.12 and [Ollama](https://ollama.com) running locally: every model call goes through it. The baselines are Ollama Cloud models, so sign in with `ollama signin`. The pipeline's classifier needs `ollama pull qwen3:4b-q4_K_M`.
 
@@ -110,8 +110,8 @@ python run.py                     # once per setup; settings are constants at th
 python ../plots/plot_results.py   # graphs and tables -> logic/data/plots/
 ```
 
-- In [run.py](logic/pipeline/run.py), set `MODEL_SETS` for the pipeline run, or `RUN_BASELINE = True` with one entry in `BASELINE_MODELS` for each baseline run. Each setup writes one file to [logic/data/demo_runs/](logic/data/demo_runs/). With `RESUME = True`, a stopped run picks up where it left off.
-- For the RAG pilot, use the base `qwen3:0.6b` entry in `MODEL_SETS` with `USE_GROUND_TRUTH_DOMAINS = True`, once with `USE_RAG = False` and once with `True`. RAG runs write to [logic/data/demo_runs_rag/](logic/data/demo_runs_rag/). Then `python ../plots/plot_rag_results.py` draws graph 6.
+- In [run.py](logic/pipeline/run.py), set `MODEL_SETS` for the pipeline run, or `RUN_BASELINE = True` with one entry in `BASELINE_MODELS` for each baseline run. Each setup writes one file to [logic/data/benchmark_runs/](logic/data/benchmark_runs/). With `RESUME = True`, a stopped run picks up where it left off.
+- For the RAG pilot, use the base `qwen3:0.6b` entry in `MODEL_SETS` with `USE_GROUND_TRUTH_DOMAINS = True`, once with `USE_RAG = False` and once with `True`. RAG runs write to [logic/data/benchmark_runs_rag/](logic/data/benchmark_runs_rag/). Then `python ../plots/plot_rag_results.py` draws graph 6.
 
 ## Repo layout
 

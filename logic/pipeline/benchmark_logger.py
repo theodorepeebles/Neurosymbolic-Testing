@@ -1,8 +1,8 @@
 """
-JSONL logger for the demo benchmark: one file per run setup, one line per problem.
+JSONL logger for the benchmark: one file per run setup, one line per problem.
 
 This is the file-based counterpart to logger.py (which writes to sft_test.db). run.py
-writes here when LOG_TO_DEMO is on; plots/demo_summary.py turns the files into a comparison table.
+writes here when LOG_TO_BENCHMARK is on; plots/benchmark_summary.py turns the files into a comparison table.
 
 Every line has the common fields, so pipeline and baseline files compare the same way:
     problem_id, answer, correct_answer, correct, in_tok, out_tok, time_ms, error
@@ -13,14 +13,14 @@ Pipeline lines add:
     classifier_model, cls_in_tok, cls_out_tok, extraction_model, ext_in_tok, ext_out_tok,
     z3_status
 For pipeline lines, in_tok/out_tok are classifier + extraction added together.
-The model names are there so demo_summary.py can price tokens with cost().
+The model names are there so benchmark_summary.py can price tokens with cost().
 """
 
 import json
 import os
 
-DEMO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "demo_runs")
-DEMO_RAG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "demo_runs_rag")
+BENCHMARK_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "benchmark_runs")
+BENCHMARK_RAG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "benchmark_runs_rag")
 
 COMMON_FIELDS = ["problem_id", "answer", "correct_answer", "correct",
                  "in_tok", "out_tok", "time_ms", "error"]
@@ -57,22 +57,22 @@ def baseline_filename(model: str, think) -> str:
     return f"baseline__{short_name(model)}__{think_tag(think)}.jsonl"
 
 
-def start_demo_file(filename: str, demo_dir: str = DEMO_DIR) -> str:
+def start_benchmark_file(filename: str, benchmark_dir: str = BENCHMARK_DIR) -> str:
     """Create (or empty) a run's file so a rerun doesn't mix with old results. Returns its path."""
-    os.makedirs(demo_dir, exist_ok=True)
-    path = os.path.join(demo_dir, filename)
+    os.makedirs(benchmark_dir, exist_ok=True)
+    path = os.path.join(benchmark_dir, filename)
     open(path, "w", encoding="utf-8").close()
     return path
 
 
-def resume_demo_file(filename: str, demo_dir: str = DEMO_DIR) -> tuple[str, set]:
+def resume_benchmark_file(filename: str, benchmark_dir: str = BENCHMARK_DIR) -> tuple[str, set]:
     """Open a run's file for resuming: keep its results and return (path, problem_ids already done).
 
     A run stopped with Ctrl+C can leave a half-written last line; any line that isn't valid
     JSON is dropped (and the file rewritten without it) so that problem is simply run again.
     """
-    os.makedirs(demo_dir, exist_ok=True)
-    path = os.path.join(demo_dir, filename)
+    os.makedirs(benchmark_dir, exist_ok=True)
+    path = os.path.join(benchmark_dir, filename)
     if not os.path.exists(path):
         open(path, "w", encoding="utf-8").close()
         return path, set()
@@ -94,13 +94,13 @@ def resume_demo_file(filename: str, demo_dir: str = DEMO_DIR) -> tuple[str, set]
     return path, {r["problem_id"] for r in good}
 
 
-def load_demo_file(path: str) -> list[dict]:
+def load_benchmark_file(path: str) -> list[dict]:
     """All results in a run's file."""
     with open(path, encoding="utf-8") as f:
         return [json.loads(line) for line in f if line.strip()]
 
 
-def log_demo(path: str, record: dict) -> None:
+def log_benchmark(path: str, record: dict) -> None:
     """Append one problem's result to a run's JSONL file.
 
     Fields are written in a fixed order (common, then baseline- or pipeline-only).
@@ -109,7 +109,7 @@ def log_demo(path: str, record: dict) -> None:
     extra = PIPELINE_FIELDS if "cls_in_tok" in record else BASELINE_FIELDS
     missing = [f for f in COMMON_FIELDS + extra if f not in record]
     if missing:
-        raise KeyError(f"log_demo record is missing fields: {missing}")
+        raise KeyError(f"log_benchmark record is missing fields: {missing}")
     ordered = {f: record[f] for f in COMMON_FIELDS + extra}
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(ordered) + "\n")
