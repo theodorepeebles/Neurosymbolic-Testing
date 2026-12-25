@@ -1,12 +1,12 @@
 """
-Open the NS extraction failure debug viewer.
+Open the NS extraction evaluation viewer.
 
-Embeds *every* profiles_*.json in debug_reports/ (newest-first) into a standalone HTML
-generated from debug_viewer.template.html, then opens it in the default browser. No web
+Embeds *every* profiles_*.json in eval_reports/ (newest-first) into a standalone HTML
+generated from eval_viewer.template.html, then opens it in the default browser. No web
 server is started — the generated file is fully self-contained and offline.
 
 Usage:
-    python open_debug_viewer.py
+    python open_eval_viewer.py
 
 Run analyze.py first to produce a report. Drop additional profiles_*.json onto the viewer
 window to load reports from elsewhere.
@@ -20,10 +20,10 @@ import webbrowser
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPORTS_DIR = os.path.join(HERE, "debug_reports")
-TEMPLATE = os.path.join(HERE, "debug_viewer.template.html")
+REPORTS_DIR = os.path.join(HERE, "eval_reports")
+TEMPLATE = os.path.join(HERE, "eval_viewer.template.html")
 PLACEHOLDER = "__EMBEDDED_REPORTS__"
-OUTPUT = os.path.join(REPORTS_DIR, "debug_viewer.html")
+OUTPUT = os.path.join(REPORTS_DIR, "eval_viewer.html")
 
 # Restrict the viewer's "Whole DB" tab to specific extraction_model_name(s),
 # mirroring analyze.py's MODEL_NAMES. The whole-DB snapshot embedded in each report

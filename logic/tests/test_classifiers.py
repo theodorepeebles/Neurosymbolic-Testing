@@ -11,8 +11,10 @@ domains against the row's ground-truth active_domains.
 
 import json
 import os
+import sys
 import time
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pipeline"))
 from pipeline import classify_domains, new_usage
 
 CLASSIFIERS = [

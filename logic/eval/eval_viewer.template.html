@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NS Extraction · Failure Debug Viewer</title>
+<title>NS Extraction · Evaluation Viewer</title>
 <!--
-  Single-file debug viewer for NS extraction failure reports (profiles_*.json from analyze.py).
-  The launcher (open_debug_viewer.py) replaces __EMBEDDED_REPORTS__ below with an escaped JSON
-  array of every report in debug_reports/, newest-first. Opened directly (no launcher) it shows
+  Single-file evaluation viewer for NS extraction failure reports (profiles_*.json from analyze.py).
+  The launcher (open_eval_viewer.py) replaces __EMBEDDED_REPORTS__ below with an escaped JSON
+  array of every report in eval_reports/, newest-first. Opened directly (no launcher) it shows
   an empty drag-and-drop state. No external resources — fully offline.
 
   LAYOUT: GitHub-style debug panel.
@@ -224,7 +224,7 @@
 </head>
 <body>
 <header>
-  <h1>NS Extraction <span class="dot">·</span> Failure Debug Viewer</h1>
+  <h1>NS Extraction <span class="dot">·</span> Evaluation Viewer</h1>
   <div class="sub" id="subhead">Drag any profiles_*.json onto the window to load it.</div>
 </header>
 
@@ -240,7 +240,7 @@
   </aside>
   <div id="main">
     <div id="detail"><div class="empty">No reports loaded.<br><b>Drag a profiles_*.json file here</b>
-      (or launch via <code>open_debug_viewer.py</code>).</div></div>
+      (or launch via <code>open_eval_viewer.py</code>).</div></div>
   </div>
   <aside id="side2"><div id="meta"></div></aside>
 </div>

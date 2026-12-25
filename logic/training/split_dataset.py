@@ -5,7 +5,7 @@ Reads ../data/sft_dataset.jsonl, shuffles deterministically (seed=42), and write
   ../data/sft_train.jsonl   (train, used in the cloud)
   ../data/sft_test.jsonl    (held-out testing/validation, run locally by run.py)
 
-Stdlib only — no `datasets` dependency. Run from the logic/ directory:
+Stdlib only — no `datasets` dependency. Run from logic/training/:
     python split_dataset.py
 """
 

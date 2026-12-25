@@ -2,7 +2,7 @@
 Graphs and tables comparing the NS pipeline against direct-LLM baselines, built from the
 demo JSONL files run.py writes (one file per setup, one line per problem).
 
-Usage (from logic/pipeline/):
+Usage (from logic/plots/):
     python plot_results.py                     # every file in data/demo_runs/ except EXCLUDE
     python plot_results.py FILE.jsonl ...      # only these (bare names are looked up in data/demo_runs/)
     python plot_results.py --out SOME_DIR      # write somewhere other than data/plots/
@@ -40,7 +40,8 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.ticker import FixedLocator, FuncFormatter, LogLocator, MaxNLocator, PercentFormatter
 
-from demo_logger import DEMO_DIR, short_name, load_demo_file
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pipeline"))
+from benchmark_logger import DEMO_DIR, short_name, load_demo_file
 from demo_summary import resolve, row_cost
 from pricing import PRICING
 

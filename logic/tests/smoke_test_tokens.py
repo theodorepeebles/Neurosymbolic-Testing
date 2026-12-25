@@ -2,9 +2,13 @@
 Smoke test: does each model report token counts, and does thinking on/off work?
 
 For each model, sends one short puzzle once per thinking setting, and prints tokens
-and how much thinking text came back. Run from pipeline/:  python smoke_test_tokens.py
+and how much thinking text came back. Run from tests/:  python smoke_test_tokens.py
 """
 
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pipeline"))
 from pipeline import ask_llm, new_usage
 from prompts import BASELINE_LOGIC_SYSTEM
 

@@ -4,7 +4,7 @@ Graph for the RAG pilot: base qwen3:0.6b extraction with and without retrieved e
 Kept separate from plot_results.py (the main pipeline-vs-baselines benchmark) while RAG is
 an experiment. Reuses its style, helpers and statistics so the graphs match.
 
-Usage (from logic/pipeline/):
+Usage (from logic/plots/):
     python plot_rag_results.py             # writes data/plots/6_rag_vs_no_rag.png
 
 Reads:
@@ -22,7 +22,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FixedLocator, FuncFormatter, MaxNLocator, PercentFormatter
 
-from demo_logger import DEMO_DIR, DEMO_RAG_DIR, load_demo_file
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pipeline"))
+from benchmark_logger import DEMO_DIR, DEMO_RAG_DIR, load_demo_file
 from plot_results import (PLOTS_DIR, INK, INK2, BASE_BAR, PIPE, wilson, mcnemar_exact,
                           fmt_p, style, footnote, save)
 

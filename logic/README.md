@@ -64,21 +64,21 @@ off — the fine-tuned model was never trained on correction prompts.
 generate → split → train → test → analyse
 ```
 
-- **[algorithmic_sft_generator.py](pipeline/algorithmic_sft_generator.py)** builds
+- **[algorithmic_sft_generator.py](training/algorithmic_sft_generator.py)** builds
   puzzles backwards: the complete satisfying answer is generated first, then every true statement is derived about it,
   then the clues are trimmed while checking to ensure the puzzle stays valid, then the answer choices are chosen. An
   LLM paraphrases the finished json structure into English. I used Gemini 3.1 Flash Lite to
   paraphrase; other models work too (set `PARAPHRASE_BACKEND` / `PARAPHRASE_MODEL`).
-- **[split_dataset.py](pipeline/split_dataset.py)** carves the dataset 90/10 into
+- **[split_dataset.py](training/split_dataset.py)** carves the dataset 90/10 into
   `sft_train.jsonl` and `sft_test.jsonl`
-- **NS_training.ipynb** fine-tunes Qwen3-0.6B in Colab on the training half only, splitting
+- **[NS_training.ipynb](training/NS_training.ipynb)** fine-tunes Qwen3-0.6B in Colab on the training half only, splitting
   again internally for validation so training, validation and test stay disjoint.
 - **[run.py](pipeline/run.py)** scores the trained model against the held-out half,
   writing one result line per puzzle to `data/demo_runs/`. With `LOG_TO_DB = True` (off by
   default), it also compares the model's extraction to the known-correct one field by field
   and writes a detailed row per puzzle into `sft_test.db`.
-- **[analyze.py](pipeline/analyze.py)** fits a decision tree over those rows to find
-  where the model fails most, and **open_debug_viewer.py** renders it as a browsable page.
+- **[analyze.py](eval/analyze.py)** fits a decision tree over those rows to find
+  where the model fails most, and **[open_eval_viewer.py](eval/open_eval_viewer.py)** renders it as a browsable page.
 
 The dataset files and the results database are kept separate and never
 synced (one is input, the other a record of one evaluation run), and the
@@ -89,19 +89,19 @@ held-out test split is never uploaded to the training environment.
 All from `logic/pipeline/`. A few docstrings still say `python logic/repl.py` from before the
 files moved.
 
-`sft_test.db` is not in the repo. `repl.py`, `chatbox.py`, `analyze.py`, `open_debug_viewer.py`
+`sft_test.db` is not in the repo. `repl.py`, `chatbox.py`, `analyze.py`, `open_eval_viewer.py`
 and `explanation_debug.py` all read from it, so first run `run.py` with `LOG_TO_DB = True`.
 
 | Command | What it does |
 |---|---|
 | `python run.py` | Scores the model over the test set. Settings are constants at the top. |
-| `python plot_results.py` | Builds the benchmark graphs and tables in `data/plots/` from the files in `data/demo_runs/`. |
+| `python ../plots/plot_results.py` | Builds the benchmark graphs and tables in `data/plots/` from the files in `data/demo_runs/`. |
 | `python repl.py <run_id>` | Ask about one puzzle: `whynot`, `can`, `forces`. `--freetext` for plain English. |
-| `python chatbox.py` | The same in a browser, at `localhost:8765`. |
-| `python analyze.py` | Finds failure patterns in `sft_test.db`. |
-| `python open_debug_viewer.py` | Builds and opens the report page. Run `analyze.py` first. |
+| `python ../chatbox/chatbox.py` | The same in a browser, at `localhost:8765`. |
+| `python ../eval/analyze.py` | Finds failure patterns in `sft_test.db`. |
+| `python ../eval/open_eval_viewer.py` | Builds and opens the report page. Run `analyze.py` first. |
 | `python explanation_debug.py [run_id]` | Prints the full explanation for one puzzle. |
-| `python algorithmic_sft_generator.py --target 100` | Generates more training data. Needs `GEMINI_API_KEY`. |
+| `python ../training/algorithmic_sft_generator.py --target 100` | Generates more training data. Needs `GEMINI_API_KEY`. |
 
 ## Replay demo
 
@@ -114,9 +114,7 @@ and for every answer choice the proof that confirms or eliminates it. It lives i
 On the page: the numbered tabs switch examples, the stage names in the bottom bar replay one
 stage on its own, and hovering a rule or a phrase shows what it is linked to. The last tab,
 "Full results", is a static copy of the benchmark graphs, table and analysis from the
-[root README](../README.md); it is written into
-[replay.template.html](replay/replay.template.html), so update it there when the README's
-results change. Its graphs are served from [data/plots/](data/plots/).
+[root README](../README.md)
 
 The page never calls a model. The models' outputs for the 10 puzzles are saved in
 [data/demo_model_outputs.json](data/demo_model_outputs.json); everything after them is rebuilt
@@ -169,7 +167,7 @@ from (`saved` now, `live` later); a live mode would pass fresh model output to t
 Beyond the shared setup in the [root README](../README.md):
 
 - Extraction uses a fine-tuned Qwen3-0.6B model. In `run.py`, `qwen3:4b-q4_K_M` classifies the
-  puzzle type (see [classifier_compare_results.md](pipeline/classifier_compare_results.md));
+  puzzle type (see [classifier_compare_results.md](tests/classifier_compare_results.md));
   the REPL and chatbox still use `qwen3:8b` for classification and free-text questions.
 - **The trained weights are not in this repo.** They're ~610 MB and excluded from git,
   so a fresh clone can't run the solver until you retrain.
@@ -178,4 +176,4 @@ Beyond the shared setup in the [root README](../README.md):
 > **byte-identical** to the one in the training script.
 
 `gemini_auto_sft.py`, `ollama_auto_sft.py`, `groq_auto_sft.py` and `verify_and_add.py` are
-kept for reference and marked superseded in their own headers.
+kept for reference in [pipeline/superseded/](pipeline/superseded/).

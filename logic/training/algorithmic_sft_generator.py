@@ -3,7 +3,7 @@ algorithmic_sft_generator.py — Algorithmic Logic Puzzle Generator for SFT Data
 
 This module generates synthetic training data for the neurosymbolic extraction
 model using a Z3-first (fix-then-relax) approach. Unlike LLM-first generation
-(superseded/gemini_auto_sft.py, superseded/ollama_auto_sft.py), which asks a model to invent a valid
+(pipeline/superseded/gemini_auto_sft.py, ollama_auto_sft.py), which asks a model to invent a valid
 puzzle and then Z3-verifies it, this pipeline inverts the order:
 
   Fix a random ground truth assignment -> derive all true statements from it
@@ -32,6 +32,7 @@ import hashlib
 import math
 import os
 import re
+import sys
 import uuid
 from itertools import combinations
 from datetime import datetime, timezone
@@ -42,6 +43,7 @@ from z3 import (
     sat, unsat
 )
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pipeline"))
 from validators import build_hybrid_schema, DOMAIN_LP_FIELDS
 from pipeline import encode, ask_llm
 import eval_metrics

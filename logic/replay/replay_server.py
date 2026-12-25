@@ -36,7 +36,7 @@ DATA_DIR = os.path.join(HERE, "..", "data")
 TEMPLATE = os.path.join(HERE, "replay.template.html")
 TEST_SET_PATH = os.path.join(DATA_DIR, "sft_test.jsonl")
 SAVED_OUTPUTS_PATH = os.path.join(DATA_DIR, "demo_model_outputs.json")
-# The benchmark graphs shown on the page's "Full results" tab (made by pipeline/plot_results.py).
+# The benchmark graphs shown on the page's "Full results" tab (made by plots/plot_results.py).
 PLOTS_DIR = os.path.join(DATA_DIR, "plots")
 PLOT_FILES = ({f for f in os.listdir(PLOTS_DIR) if f.endswith(".png")}
               if os.path.isdir(PLOTS_DIR) else set())

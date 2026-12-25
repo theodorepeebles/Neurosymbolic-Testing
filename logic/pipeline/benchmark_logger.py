@@ -2,7 +2,7 @@
 JSONL logger for the demo benchmark: one file per run setup, one line per problem.
 
 This is the file-based counterpart to logger.py (which writes to sft_test.db). run.py
-writes here when LOG_TO_DEMO is on; demo_summary.py turns the files into a comparison table.
+writes here when LOG_TO_DEMO is on; plots/demo_summary.py turns the files into a comparison table.
 
 Every line has the common fields, so pipeline and baseline files compare the same way:
     problem_id, answer, correct_answer, correct, in_tok, out_tok, time_ms, error

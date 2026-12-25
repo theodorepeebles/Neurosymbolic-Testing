@@ -24,8 +24,8 @@ from pipeline import (
 from pricing import cost
 from validators import build_hybrid_schema
 from logger import init_db, log_attempt
-from demo_logger import (start_demo_file, resume_demo_file, load_demo_file, log_demo,
-                         pipeline_filename, baseline_filename, DEMO_DIR, DEMO_RAG_DIR)
+from benchmark_logger import (start_demo_file, resume_demo_file, load_demo_file, log_demo,
+                              pipeline_filename, baseline_filename, DEMO_DIR, DEMO_RAG_DIR)
 import eval_metrics
 import attribution
 
@@ -66,7 +66,7 @@ BASELINE_MODELS = [
 LOG_TO_DB = False
 
 # Write one JSONL file per setup (pipeline model set / baseline) to data/demo_runs/,
-# one line per problem. Summarize with: python demo_summary.py FILE.jsonl [FILE.jsonl ...]
+# one line per problem. Summarize with: python ../plots/demo_summary.py FILE.jsonl [FILE.jsonl ...]
 LOG_TO_DEMO = True
 
 # True: keep each setup's existing file and skip problems already in it, so a run stopped
@@ -86,7 +86,7 @@ MODEL_SETS = [
     #   {
     #     "name": "SFT_Extraction_Qwen3_0.6b-v4",
     #     "short": "SFT-0.6b-v4",   # used in the demo filename
-    #     "classifier_llm": "qwen3:4b-q4_K_M",  # see classifier_compare_results.md
+    #     "classifier_llm": "qwen3:4b-q4_K_M",  # see tests/classifier_compare_results.md
     #     "extraction_llm": "SFT_Extraction_Qwen3_0.6b-v4",
     #     "formatting_llm": "qwen3:8b",
     # },
@@ -427,4 +427,4 @@ for label in baseline_labels:
 
 if LOG_TO_DEMO:
     print("\nCompare runs with:")
-    print("  python demo_summary.py " + " ".join(os.path.basename(p) for p in demo_paths.values()))
+    print("  python ../plots/demo_summary.py " + " ".join(os.path.basename(p) for p in demo_paths.values()))

@@ -438,7 +438,7 @@ def format_constraint(c) -> str:
     # (e.g. before(A, B)); recurses into nested constraints for the logical
     # connectives (if_then, not, and, or). Used across the project for:
     #   - labeling Z3 solver trackers for debugging / unsat-core inspection
-    #     (encode at :347, plus explanation.py and ns_training.py)
+    #     (encode at :347, plus explanation.py and training/ns_training.py)
     #   - rendering extracted puzzles into readable text (:434, :438, :441)
     #   - displaying a choice's constraints in the chatbox UI (chatbox.py)
     t = c.type

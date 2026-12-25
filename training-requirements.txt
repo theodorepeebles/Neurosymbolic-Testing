@@ -1,4 +1,4 @@
-# Packages used by logic/pipeline/NS_training.ipynb (for reference only).
+# Packages used by logic/training/NS_training.ipynb (for reference only).
 # The notebook runs on Google Colab with a GPU and installs these itself;
 # you don't need to install this file to run the notebook.
 # The notebook doesn't pin versions, so neither does this file.

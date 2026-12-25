@@ -1,11 +1,11 @@
 """
 Chatbox — a sleek browser chat UI over the logic-puzzle REPL.
 
-A nicer front-end for the Phase-2 free-text REPL (logic/repl.py): instead of the terminal, it
+A nicer front-end for the Phase-2 free-text REPL (logic/pipeline/repl.py): instead of the terminal, it
 opens a Claude-style chat window in your browser. One puzzle is loaded at a time; you ask
 plain-English questions about it and each question is mapped (independently) to a whynot/can/forces
 query and answered by the existing Z3 + verbalization path. The left panel shows the puzzle, its
-variables, the extracted JSON, and the Z3-derived answer (like open_debug_viewer.py).
+variables, the extracted JSON, and the Z3-derived answer (like open_eval_viewer.py).
 
 This is a thin server: a stdlib http.server that serves chatbox.template.html and a small JSON API.
 It reuses the REPL/pipeline functions verbatim — nothing downstream changes. Needs Ollama running
@@ -14,7 +14,7 @@ question mapping, and the fine-tuned extractor (EXTRACTION_MODEL = SFT_Extractio
 for turning a pasted puzzle into structured JSON.
 
 Usage:
-    python logic/chatbox.py          # opens http://localhost:8765 in your default browser
+    python logic/chatbox/chatbox.py          # opens http://localhost:8765 in your default browser
 
 Endpoints (POST, JSON):
     /api/load_random   pick a random stored puzzle (gold extraction) and build a session
@@ -38,6 +38,7 @@ from dotenv import load_dotenv
 # since pipeline reads OLLAMA_URL at import time. In the cloud there's no .env, so it's a no-op.
 load_dotenv()
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pipeline"))
 import repl
 import explanation
 from pipeline import classify_domains, extract_logic_problem, z3_solve, format_constraint, OLLAMA_URL
@@ -72,7 +73,7 @@ LOCK = threading.Lock()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Readable extraction rendering (YAML-ish, like open_debug_viewer)
+# Readable extraction rendering (YAML-ish, like open_eval_viewer)
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _scalar(v) -> str:
@@ -85,7 +86,7 @@ def _scalar(v) -> str:
 
 def _yaml_lines(obj, indent: int) -> list[str]:
     """Recursive YAML-ish renderer. dict keys with None values are skipped (e.g. absent
-    evidence_text) to keep nested constraints clean, matching the debug viewer."""
+    evidence_text) to keep nested constraints clean, matching the eval viewer."""
     pad = " " * indent
     out: list[str] = []
     if isinstance(obj, dict):
@@ -115,7 +116,7 @@ def _yaml_lines(obj, indent: int) -> list[str]:
 
 
 def format_extraction_readable(d: dict) -> str:
-    """Render the extracted LogicProblem dict the way open_debug_viewer shows it:
+    """Render the extracted LogicProblem dict the way open_eval_viewer shows it:
     UPPERCASE section headers (with a count for lists) + indented YAML bodies."""
     order = ["entities", "constraints", "questions", "num_groups", "num_slots"]
     keys = [k for k in order if k in d] + [k for k in d if k not in order]
@@ -157,7 +158,7 @@ def _answer_payload(lp) -> dict:
     """Derive the answer by Z3-solving the extraction (same idea as run.py.derive_ground_truth).
 
     Returns the first question's answer choices each tagged verified/not, or the UNSAT core, so the
-    insights panel can show 'the answer' the way open_debug_viewer does.
+    insights panel can show 'the answer' the way open_eval_viewer does.
     """
     res = z3_solve(lp)
     status = res.get("status")

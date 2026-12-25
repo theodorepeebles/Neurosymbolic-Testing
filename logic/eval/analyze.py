@@ -45,8 +45,8 @@ FEATURE_COLUMNS = [
     "expected_or_count",
 ]
 
-# Where structured failure reports (consumed by the HTML debug viewer) are written.
-REPORTS_DIR = os.path.join(os.path.dirname(__file__), "debug_reports")
+# Where structured failure reports (consumed by the HTML eval viewer) are written.
+REPORTS_DIR = os.path.join(os.path.dirname(__file__), "eval_reports")
 
 
 def get_failure_rules(tree, feature_names, min_failure_rate=0.60, min_samples=5):
@@ -133,7 +133,7 @@ def _domains_union(records):
 
 def _write_report(db_path, generated_at, model_names, baseline, threshold,
                   domains, columns, records, profiles_out):
-    """Write one self-contained profiles_<ts>.json report for the HTML debug viewer."""
+    """Write one self-contained profiles_<ts>.json report for the HTML eval viewer."""
     os.makedirs(REPORTS_DIR, exist_ok=True)
     report = {
         "schema_version": 1,
@@ -157,7 +157,7 @@ def _write_report(db_path, generated_at, model_names, baseline, threshold,
 def analyze_and_export_failure_targets(db_path: str, model_names=None):
     """
     Queries the SQLite data pipeline, builds the programmatic tree, isolates independent
-    failure profiles, prints them, and writes a structured JSON report for the debug viewer.
+    failure profiles, prints them, and writes a structured JSON report for the eval viewer.
 
     `model_names` filters by extraction_model_name: None = all models, or a list
     of names to pool together.
@@ -200,7 +200,7 @@ def analyze_and_export_failure_targets(db_path: str, model_names=None):
         print(f"Insufficient data to extract patterns for {label}.")
         out_path = _write_report(db_path, generated_at, model_names, baseline, threshold,
                                  domains, columns, records, profiles_out)
-        print(f"\nWrote debug report: {out_path}")
+        print(f"\nWrote eval report: {out_path}")
         return
 
     df = df.dropna(subset=["answer_correct"]).reset_index(drop=True)
@@ -274,7 +274,7 @@ def analyze_and_export_failure_targets(db_path: str, model_names=None):
 
     out_path = _write_report(db_path, generated_at, model_names, baseline, threshold,
                              domains, columns, records, profiles_out)
-    print(f"\nWrote debug report: {out_path}")
+    print(f"\nWrote eval report: {out_path}")
 
 
 if __name__ == "__main__":

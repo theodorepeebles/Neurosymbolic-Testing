@@ -1,7 +1,7 @@
 """
 Comparison table for demo benchmark runs (the JSONL files written by run.py with LOG_TO_DEMO).
 
-Usage (from logic/pipeline/):
+Usage (from logic/plots/):
     python demo_summary.py ns__SFT-0.6b-v4__cls-qwen3-8b.jsonl baseline__gpt-oss-120b__think-on.jsonl
 
 A bare filename is looked up in data/demo_runs/ if it isn't found as given.
@@ -13,7 +13,8 @@ import json
 import os
 import sys
 
-from demo_logger import DEMO_DIR
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pipeline"))
+from benchmark_logger import DEMO_DIR
 from pricing import cost
 
 
