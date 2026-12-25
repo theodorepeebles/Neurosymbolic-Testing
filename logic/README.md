@@ -100,7 +100,7 @@ and `explanation_debug.py` all read from it, so first run `run.py` with `LOG_TO_
 | `python ../chatbox/chatbox.py` | The same in a browser, at `localhost:8765`. |
 | `python ../eval/analyze.py` | Finds failure patterns in `sft_test.db`. |
 | `python ../eval/open_eval_viewer.py` | Builds and opens the report page. Run `analyze.py` first. |
-| `pytest ../tests` | Runs the solver and schema tests. No models needed, takes seconds. |
+| `pytest ../tests` | Runs the solver and schema tests. No models needed, takes seconds. Also runs on GitHub for every PR. |
 | `python explanation_debug.py [run_id]` | Prints the full explanation for one puzzle. |
 | `python ../training/algorithmic_sft_generator.py --target 100` | Generates more training data. Needs `GEMINI_API_KEY`. |
 
