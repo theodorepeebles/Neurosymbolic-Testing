@@ -21,6 +21,7 @@ import os
 
 BENCHMARK_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "benchmark_runs")
 BENCHMARK_RAG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "benchmark_runs_rag")
+BENCHMARK_LSAT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "benchmark_runs_lsat")
 
 COMMON_FIELDS = ["problem_id", "answer", "correct_answer", "correct",
                  "in_tok", "out_tok", "time_ms", "error"]

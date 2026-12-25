@@ -235,12 +235,12 @@ def baseline_llm_solve(problem: str, model: str, think: bool | str = False, usag
     cleaned = raw.strip()
 
     # Look for the marker first
-    match = re.search(r"ANSWER:\s*([A-D])\b", cleaned, re.IGNORECASE)
+    match = re.search(r"ANSWER:\s*([A-E])\b", cleaned, re.IGNORECASE)
     if match:
         return match.group(1).upper(), None, raw
 
     # Fallback: last standalone uppercase letter in the response
-    matches = re.findall(r"\b([A-D])\b", cleaned)
+    matches = re.findall(r"\b([A-E])\b", cleaned)
     if matches:
         return matches[-1].upper(), "marker missing, used last uppercase label", raw
 

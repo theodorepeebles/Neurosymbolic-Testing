@@ -97,6 +97,7 @@ and `explanation_debug.py` all read from it, so first run `run.py` with `LOG_TO_
 | `python run.py` | Scores the default models over the test set. Defaults and settings are constants at the top. |
 | `python run.py --baseline gpt-oss:120b-cloud --think high` | Scores only that LLM, answering directly. |
 | `python run.py --pipeline SFT-0.6b-v4` | Scores only that pipeline setup. |
+| `python run.py --pipeline SFT-0.6b-v4 --lsat` | The same on 230 real LSAT questions. Works with `--baseline` too. Run `python ../data/download_lsat.py` first. Results go to `data/benchmark_runs_lsat/`. |
 | `python ../plots/plot_results.py` | Builds the benchmark graphs and tables in `data/plots/` from the files in `data/benchmark_runs/`. |
 | `python repl.py <run_id>` | Ask about one puzzle: `whynot`, `can`, `forces`. `--freetext` for plain English. |
 | `python ../chatbox/chatbox.py` | The same in a browser, at `localhost:8765`. |

@@ -1,8 +1,9 @@
 """
-Tests for run.py: importing it, its command-line options, and derive_ground_truth.
+Tests for run.py: importing it, its command-line options, finding the correct answer, and loading LSAT questions.
 No models needed. Run from logic/pipeline/:  pytest ../tests
 """
 
+import json
 import subprocess
 import sys
 
@@ -22,9 +23,10 @@ def test_import_does_not_start_a_benchmark():
 # ── command-line options ──────────────────────────────────────────────────────
 
 def test_no_options_runs_the_defaults():
-    baselines, model_sets = run.choose_setups([])
+    baselines, model_sets, lsat = run.choose_setups([])
     assert baselines == run.DEFAULT_BASELINES
     assert [ms["name"] for ms in model_sets] == run.DEFAULT_PIPELINES
+    assert lsat is False
 
 
 @pytest.mark.parametrize("model, option, think", [
@@ -33,15 +35,22 @@ def test_no_options_runs_the_defaults():
     ("gemma4:31b-cloud", "off", False),
 ])
 def test_baseline_option_runs_only_that_baseline(model, option, think):
-    baselines, model_sets = run.choose_setups(["--baseline", model, "--think", option])
+    baselines, model_sets, _ = run.choose_setups(["--baseline", model, "--think", option])
     assert baselines == [{"model": model, "think": think}]
     assert model_sets == []
 
 
 def test_pipeline_option_runs_only_that_pipeline():
-    baselines, model_sets = run.choose_setups(["--pipeline", "SFT-0.6b-v4"])
+    baselines, model_sets, _ = run.choose_setups(["--pipeline", "SFT-0.6b-v4"])
     assert baselines == []
     assert [ms["name"] for ms in model_sets] == ["SFT_Extraction_Qwen3_0.6b-v4"]
+
+
+def test_lsat_option_combines_with_a_setup():
+    baselines, model_sets, lsat = run.choose_setups(["--pipeline", "SFT-0.6b-v4", "--lsat"])
+    assert baselines == []
+    assert [ms["name"] for ms in model_sets] == ["SFT_Extraction_Qwen3_0.6b-v4"]
+    assert lsat is True
 
 
 @pytest.mark.parametrize("options, message", [
@@ -83,3 +92,57 @@ def test_derive_ground_truth(clues, choices, answer):
     # Without this, a mistake in the puzzle above would also return None.
     run.build_hybrid_schema(["ordering"])(**gold)
     assert run.derive_ground_truth(gold, ["ordering"]) == answer
+
+
+# ── correct_answer ────────────────────────────────────────────────────────────
+
+# Z3's answer to this one is B.
+GOLD = {
+    "entities": ["Alice", "Bob"],
+    "num_slots": 2,
+    "constraints": [ALICE_FIRST],
+    "questions": [{"question_constraints": [], "answer_choices": [
+        {"label": "A", "type": "must_be_true", "constraints": [BOB_FIRST]},
+        {"label": "B", "type": "must_be_true", "constraints": [ALICE_FIRST]}]}],
+}
+
+
+@pytest.mark.parametrize("row, answer", [
+    ({"gold": GOLD, "active_domains": ["ordering"]}, "B"),
+    ({"gold": None, "active_domains": None, "answer": "E"}, "E"),
+    ({"gold": GOLD, "active_domains": ["ordering"], "answer": "B"}, "B"),
+], ids=["gold-only", "letter-only", "both"])
+def test_correct_answer(row, answer):
+    assert run.correct_answer(row) == answer
+
+
+def test_stored_answer_must_match_the_gold_extraction():
+    with pytest.raises(ValueError, match="stored answer is A, but Z3 gets B"):
+        run.correct_answer({"gold": GOLD, "active_domains": ["ordering"], "answer": "A"})
+
+
+# ── LSAT ──────────────────────────────────────────────────────────────────────
+
+def test_load_lsat_makes_one_row_per_question(tmp_path):
+    # Made up, in the format of ar_lsat_test.json.
+    path = tmp_path / "lsat.json"
+    path.write_text(json.dumps([{"passage": "Two people stand in a line.", "questions": [
+        {"id": "g1_1", "question": "Who is first?", "options": ["v", "w", "x", "y", "z"], "answer": "E"},
+        {"id": "g1_2", "question": "Who is last?", "options": ["v", "w", "x", "y", "z"], "answer": "A"},
+    ]}]), encoding="utf-8")
+
+    rows = run.load_lsat(path)
+    assert [(r["run_id"], r["answer"]) for r in rows] == [("g1_1", "E"), ("g1_2", "A")]
+    assert rows[0]["problem_text"] == "Two people stand in a line. Who is first?\nA) v\nB) w\nC) x\nD) y\nE) z"
+    assert len(run.load_lsat(path, limit=1)) == 1
+
+
+def test_missing_lsat_file_says_how_to_get_it(tmp_path):
+    with pytest.raises(SystemExit, match="download_lsat.py"):
+        run.load_lsat(tmp_path / "missing.json")
+
+
+@pytest.mark.parametrize("response", ["ANSWER: E", "A is ruled out, so it is E"])
+def test_baseline_can_answer_e(monkeypatch, response):
+    monkeypatch.setattr("pipeline.ask_llm", lambda **kwargs: response)
+    assert run.baseline_llm_solve("puzzle", model="any")[0] == "E"
