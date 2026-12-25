@@ -7,9 +7,14 @@ extraction stored in the row, and logs a full per-row comparison into sft_test.d
 
 When every row has been processed, sft_test.db is fully populated for analysis.
 
-Set NUM_TEST_EXAMPLES below to cap how many rows are run (None = all).
+    python run.py                                              the defaults (DEFAULT_* below)
+    python run.py --baseline gpt-oss:120b-cloud --think high   only this direct-LLM baseline
+    python run.py --pipeline SFT-0.6b-v4                       only this MODEL_SETS entry
+
+The other settings are constants below. Importing this file runs nothing.
 """
 
+import argparse
 import time
 import json
 import os
@@ -33,8 +38,6 @@ import attribution
 # How many test examples to run. None = all rows in sft_test.jsonl.
 NUM_TEST_EXAMPLES = None
 
-RUN_BASELINE = True
-
 # True: skip the classifier and feed each problem's ground-truth active_domains
 # (from sft_test.jsonl) into the pipeline, so domains are always correct.
 # False: predict domains at runtime with each MODEL_SETS entry's classifier_llm.
@@ -44,24 +47,6 @@ USE_GROUND_TRUTH_DOMAINS = True
 # JSON) as prompt examples instead of the static ones (see rag.py). Fine-tuned models are
 # unaffected. RAG runs are saved to data/benchmark_runs_rag/ with a -RAG suffix.
 USE_RAG = True
-
-# Direct-LLM baselines, each run once per problem (not tied to a MODEL_SETS entry).
-# "think": True = thinking on, False = off. gpt-oss can't turn thinking off; it ignores
-# True/False, so it's run at its "low" and "high" levels instead.
-BASELINE_MODELS = [
-    # {"model": "gpt-oss:120b-cloud", "think": "low"},
-    # {"model": "gpt-oss:120b-cloud", "think": "high"},
-    # nemotron-3-super reasons even with think=False (Ollama can't turn it off), so its run counts
-    # as thinking on: the think=False results were saved as ..._think-on.jsonl. Don't rerun either.
-    # {"model": "nemotron-3-super:cloud", "think": False},
-    # {"model": "nemotron-3-super:cloud", "think": True},
-    # {"model": "gemma4:31b-cloud", "think": False},
-    # {"model": "gemma4:31b-cloud", "think": True},
-    # {"model": "gpt-oss:20b-cloud", "think": "low"},
-    # {"model": "gpt-oss:20b-cloud", "think": "high"},
-    # nemotron-3-nano also reasons with think=False (same as super), so it's run with thinking on only.
-    {"model": "nemotron-3-nano:30b-cloud", "think": True},
-]
 
 LOG_TO_DB = False
 
@@ -75,6 +60,7 @@ RESUME = True
 
 TEST_SET_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "sft_test.jsonl")
 
+# Pipeline setups that --pipeline can pick, by "name" or "short".
 MODEL_SETS = [
     {
         "name": "qwen3:0.6b",
@@ -82,15 +68,21 @@ MODEL_SETS = [
         "extraction_llm": "qwen3:0.6b",
         "formatting_llm": "qwen3:8b",
     },
-    # Commented out for baseline-only runs, so the pipeline isn't rerun and its results file isn't emptied.
-    #   {
-    #     "name": "SFT_Extraction_Qwen3_0.6b-v4",
-    #     "short": "SFT-0.6b-v4",   # used in the benchmark filename
-    #     "classifier_llm": "qwen3:4b-q4_K_M",  # see tests/classifier_compare_results.md
-    #     "extraction_llm": "SFT_Extraction_Qwen3_0.6b-v4",
-    #     "formatting_llm": "qwen3:8b",
-    # },
+    {
+        "name": "SFT_Extraction_Qwen3_0.6b-v4",
+        "short": "SFT-0.6b-v4",   # used in the benchmark filename
+        "classifier_llm": "qwen3:4b-q4_K_M",  # see tests/classifier_compare_results.md
+        "extraction_llm": "SFT_Extraction_Qwen3_0.6b-v4",
+        "formatting_llm": "qwen3:8b",
+    },
 ]
+
+# What a plain `python run.py` runs. Either list can be empty.
+DEFAULT_PIPELINES = ["qwen3:0.6b"]
+# Direct-LLM baselines, each run once per problem. "think": True, False, "low" or "high".
+DEFAULT_BASELINES = [{"model": "nemotron-3-nano:30b-cloud", "think": True}]
+
+THINK_OPTIONS = {"on": True, "off": False, "low": "low", "high": "high"}
 
 # Models extracted with finetuned=True (minimal FT_EXTRACTION_SYSTEM prompt, raw JSON).
 # All others use the default rich domain-specific prompt with examples.
@@ -156,275 +148,312 @@ def baseline_label(b: dict) -> str:
     return f"{b['model']} (think={b['think']})"
 
 
+def find_model_set(name: str) -> dict | None:
+    """The MODEL_SETS entry with this "name" or "short"."""
+    return next((ms for ms in MODEL_SETS if name in (ms["name"], ms.get("short"))), None)
 
-if LOG_TO_DB:
-    init_db()
 
-# One benchmark file per setup. With RESUME, existing results are kept and done_ids[label]
-# holds the problems already in the file, which are skipped below.
-benchmark_paths = {}
-done_ids = {}
+def think_problem(model: str, think) -> str | None:
+    """Why this model can't run with this think setting, or None if it can. These models ignore
+    the setting, so the results file would be labeled with a mode that wasn't used."""
+    if model.startswith("gpt-oss") and think in (True, False):
+        return "gpt-oss can't turn thinking on or off: use --think low or --think high"
+    if model.startswith("nemotron") and think is False:
+        return "nemotron always thinks: use --think on"
+    return None
 
-def open_benchmark(label: str, filename: str, benchmark_dir: str = BENCHMARK_DIR) -> None:
-    if RESUME:
-        benchmark_paths[label], done_ids[label] = resume_benchmark_file(filename, benchmark_dir)
-    else:
-        benchmark_paths[label], done_ids[label] = start_benchmark_file(filename, benchmark_dir), set()
 
-if LOG_TO_BENCHMARK:
-    for ms in MODEL_SETS:
+def choose_setups(argv: list[str] | None = None) -> tuple[list[dict], list[dict]]:
+    """Read the command-line options and return (baselines, model_sets) to run."""
+    parser = argparse.ArgumentParser(
+        description="Score the pipeline and direct-LLM baselines on the test set. "
+                    "With no options, runs the defaults set at the top of this file.")
+    parser.add_argument("--baseline", metavar="MODEL", help="run only this direct-LLM baseline (needs --think)")
+    parser.add_argument("--think", choices=THINK_OPTIONS, help="thinking mode for --baseline")
+    parser.add_argument("--pipeline", metavar="NAME", help="run only this MODEL_SETS entry")
+    args = parser.parse_args(argv)
+
+    if (args.baseline is None) != (args.think is None):
+        parser.error("--baseline and --think go together")
+    if args.baseline is None and args.pipeline is None:
+        return DEFAULT_BASELINES, [find_model_set(name) for name in DEFAULT_PIPELINES]
+
+    baselines, model_sets = [], []
+    if args.baseline is not None:
+        think = THINK_OPTIONS[args.think]
+        problem = think_problem(args.baseline, think)
+        if problem:
+            parser.error(problem)
+        baselines = [{"model": args.baseline, "think": think}]
+    if args.pipeline is not None:
+        ms = find_model_set(args.pipeline)
+        if ms is None:
+            names = ", ".join(m.get("short") or m["name"] for m in MODEL_SETS)
+            parser.error(f"no pipeline setup named {args.pipeline!r} (choose from: {names})")
+        model_sets = [ms]
+    return baselines, model_sets
+
+
+def open_benchmarks(baselines: list[dict], model_sets: list[dict]) -> tuple[dict, dict]:
+    """Open one benchmark file per setup. Returns (paths, done_ids), both keyed by setup label.
+    With RESUME, existing results are kept and done_ids holds the problems already in each file."""
+    paths, done_ids = {}, {}
+
+    def open_one(label: str, filename: str, benchmark_dir: str) -> None:
+        if RESUME:
+            paths[label], done_ids[label] = resume_benchmark_file(filename, benchmark_dir)
+        else:
+            paths[label], done_ids[label] = start_benchmark_file(filename, benchmark_dir), set()
+
+    for ms in model_sets:
         cls = None if USE_GROUND_TRUTH_DOMAINS else ms["classifier_llm"]
         name = (ms.get("short") or ms["name"]) + ("-RAG" if uses_rag(ms) else "")
-        open_benchmark(ms["name"], pipeline_filename(name, cls),
-                       BENCHMARK_RAG_DIR if uses_rag(ms) else BENCHMARK_DIR)
-    if RUN_BASELINE:
-        for b in BASELINE_MODELS:
-            open_benchmark(baseline_label(b), baseline_filename(b["model"], b["think"]))
-    for label, p in benchmark_paths.items():
+        open_one(ms["name"], pipeline_filename(name, cls),
+                 BENCHMARK_RAG_DIR if uses_rag(ms) else BENCHMARK_DIR)
+    for b in baselines:
+        open_one(baseline_label(b), baseline_filename(b["model"], b["think"]), BENCHMARK_DIR)
+    for label, p in paths.items():
         print(f"Benchmark log: {os.path.normpath(p)}  ({len(done_ids[label])} already done)")
+    return paths, done_ids
 
 
-def already_done(label: str, run_id: str) -> bool:
-    return run_id in done_ids.get(label, set())
+def run_baseline(b: dict, problem: str, run_id: str, gt: str | None, benchmark_path: str | None) -> bool:
+    """Ask one LLM to answer one problem directly, and log it. Returns whether it was right.
+    Baseline results are never logged to the DB, even when LOG_TO_DB is on."""
+    label = baseline_label(b)
+    t0 = time.time()
+    baseline_usage = new_usage()
+    baseline_answer, baseline_error, _baseline_raw = baseline_llm_solve(
+        problem, model=b["model"], think=b["think"], usage=baseline_usage)
+    baseline_ms = int((time.time() - t0) * 1000)
+    baseline_correct = (
+        baseline_answer is not None and gt is not None
+        and baseline_answer.upper() == gt.upper()
+    )
+    print(f"  Baseline [{label}]: answer {baseline_answer}  correct: {baseline_correct}  "
+          f"({baseline_ms} ms)" + (f"  note: {baseline_error}" if baseline_error else ""))
+    print(usage_line("Baseline", b["model"], baseline_usage))
 
-test_rows = load_test_set(TEST_SET_PATH, NUM_TEST_EXAMPLES)
-total_problems = len(test_rows)
-results = []
+    if benchmark_path:
+        log_benchmark(benchmark_path, {
+            "problem_id":     run_id,
+            "answer":         baseline_answer,
+            "correct_answer": gt,
+            "correct":        baseline_correct,
+            "in_tok":         baseline_usage["in_tok"],
+            "out_tok":        baseline_usage["out_tok"],
+            "time_ms":        baseline_ms,
+            "error":          baseline_error,
+            "model":          b["model"],
+        })
+    return baseline_correct
 
-for i, row in enumerate(test_rows, 1):
+
+def run_pipeline(ms: dict, row: dict, run_id: str, gt: str | None, benchmark_path: str | None) -> bool:
+    """Run one pipeline setup on one test row, compare its extraction to the gold one, and log it.
+    Returns whether the final answer was right."""
     problem        = row["problem_text"]
     active_domains = row["active_domains"]
     gold           = row["gold"]
-    run_id         = row.get("run_id") or uuid.uuid4().hex
 
-    # Setups that still need this problem (all of them unless resuming).
-    todo_baselines  = [b for b in (BASELINE_MODELS if RUN_BASELINE else [])
-                       if not already_done(baseline_label(b), run_id)]
-    todo_model_sets = [ms for ms in MODEL_SETS if not already_done(ms["name"], run_id)]
-    if not todo_baselines and not todo_model_sets:
-        print(f"[{i}/{total_problems}] already done, skipping")
-        continue
+    print(f"  --- NS extract [{ms['name']}] ---")
 
-    gt             = derive_ground_truth(gold, active_domains)  # Z3 on the gold extraction
+    extract_fn = partial(
+        extract_logic_problem,
+        model=ms["extraction_llm"],
+        finetuned=ms["extraction_llm"] in FINETUNED_MODELS,
+        rag=uses_rag(ms),
+    )
 
-    print(f"\n[{i}/{total_problems}]")
-    print(f"  Problem: {problem}")
+    error_tb = None
+    t0 = time.time()
+    try:
+        ns = run_ns_pipeline(
+            problem,
+            extract_fn,
+            active_domains=active_domains,
+            use_ground_truth_domains=USE_GROUND_TRUTH_DOMAINS,
+            classifier_model=ms["classifier_llm"],
+            formatter_model=ms["formatting_llm"],
+            verbalize=True,
+        )
+    except Exception:
+        error_tb = traceback.format_exc()
+        ns = {"extracted": None, "z3_status": None, "question_results": None,
+              "llm_calls": 0, "unmatched_errors": [], "formatted_output": None,
+              "extraction_raw": None,
+              "classifier_usage": new_usage(), "extraction_usage": new_usage()}
+    gen_ms = int((time.time() - t0) * 1000)
 
-    record = {
-        "problem":        problem,
-        "ground_truth":   gt,
-        "baseline_correct": {},
-        "ns_results":     {},
+    # Did the model land on exactly the right answer?
+    ns_correct = False
+    if ns.get("question_results"):
+        first_q = ns["question_results"][0]
+        correct_labels = [label for label, verified in first_q.items() if verified]
+        if len(correct_labels) == 1 and gt is not None:
+            ns_correct = correct_labels[0].upper() == gt.upper()
+
+    extracted_obj  = ns.get("extracted")
+    extracted_dict = extracted_obj.model_dump() if extracted_obj else None
+    # Store with nested evidence_text stripped (kept only on top-level constraints), matching
+    # how gold is serialized — model_dump_json would otherwise emit "evidence_text": null on
+    # every nested wrapper child. extracted_dict (above) stays unstripped for metrics/attribution.
+    extracted_json = (json.dumps(eval_metrics.strip_problem_nested_evidence(extracted_obj.model_dump()))
+                      if extracted_obj else None)
+    counts         = constraint_type_counts(extracted_obj) if extracted_obj else None
+    z3_status      = ns.get("z3_status")
+
+    metrics = eval_metrics.build_comparison_metrics(
+        gold, extracted_dict, active_domains, problem
+    )
+
+    # Attribute each extracted constraint to a span of the problem text.
+    # Option A (LLM evidence_text) when present, else entity-filtered BM25 fallback.
+    attribution_methods = attribution_spans = None
+    if extracted_dict is not None:
+        attribution_methods, attribution_spans = attribution.build_attribution(
+            extracted_dict, problem
+        )
+
+    db_row = {
+        "run_id":                run_id,
+        "attempt_number":        1,
+        "extraction_model_name": ms["name"],
+        "environment":           "controlled",
+        "problem_text":          problem,
+        "active_domains":        active_domains,
+        "prompt_token_count":    None,
+        **metrics,
+        # Gold extraction, stored alongside the model's output so the DB is self-contained
+        # (decoupled from sft_test.jsonl). Keep the dataset's raw string verbatim for diff
+        # fidelity; fall back to serialising the parsed gold dict.
+        "expected_json":         (row["extracted_json"]
+                                  if isinstance(row.get("extracted_json"), str)
+                                  else (json.dumps(gold) if gold is not None else None)),
+        "extracted_json":        extracted_json,
+        "schema_valid":          extracted_obj is not None,
+        "constraint_type_counts": counts,
+        "z3_result":             z3_status.upper() if z3_status else ("ERROR" if error_tb else None),
+        "answer_correct":        ns_correct,
+        "ground_truth_answer":   gt,
+        "error_traceback":       error_tb,
+        "completion_token_count": None,
+        "generation_time_ms":    gen_ms,
+        "attribution_methods":   attribution_methods,
+        "attribution_spans":     attribution_spans,
     }
+    if LOG_TO_DB:
+        log_attempt(db_row)
 
-    # Baselines — each run once per problem, not once per model set
-    # Baseline results are never logged to the DB, even when LOG_TO_DB is on.
-    for b in todo_baselines:
-        label = baseline_label(b)
-        t0 = time.time()
-        baseline_usage = new_usage()
-        baseline_answer, baseline_error, _baseline_raw = baseline_llm_solve(
-            problem, model=b["model"], think=b["think"], usage=baseline_usage)
-        baseline_ms = int((time.time() - t0) * 1000)
-        baseline_correct = (
-            baseline_answer is not None and gt is not None
-            and baseline_answer.upper() == gt.upper()
-        )
-        record["baseline_correct"][label] = baseline_correct
-        print(f"  Baseline [{label}]: answer {baseline_answer}  correct: {baseline_correct}  "
-              f"({baseline_ms} ms)" + (f"  note: {baseline_error}" if baseline_error else ""))
-        print(usage_line("Baseline", b["model"], baseline_usage))
+    if benchmark_path:
+        cls_usage, ext_usage = ns["classifier_usage"], ns["extraction_usage"]
+        verified = ([l for l, v in ns["question_results"][0].items() if v]
+                    if ns.get("question_results") else [])
+        if USE_GROUND_TRUTH_DOMAINS:
+            predicted_domains = classifier_correct = None
+        else:
+            predicted_domains = ns.get("active_domains")  # missing if the classifier failed
+            classifier_correct = (predicted_domains is not None
+                                  and set(predicted_domains) == set(active_domains))
+        formatted = ns.get("formatted_output") or ""
+        log_benchmark(benchmark_path, {
+            "problem_id":         run_id,
+            # One verified label is the answer; several (ambiguous extraction) are joined.
+            "answer":             ",".join(verified) or None,
+            "correct_answer":     gt,
+            "correct":            ns_correct,
+            "in_tok":             cls_usage["in_tok"] + ext_usage["in_tok"],
+            "out_tok":            cls_usage["out_tok"] + ext_usage["out_tok"],
+            "time_ms":            gen_ms,
+            "error":              error_tb or (formatted if formatted.startswith("ERROR") else None),
+            "predicted_domains":  predicted_domains,
+            "correct_domains":    active_domains,
+            "classifier_correct": classifier_correct,
+            "classifier_model":   None if USE_GROUND_TRUTH_DOMAINS else ms["classifier_llm"],
+            "cls_in_tok":         cls_usage["in_tok"],
+            "cls_out_tok":        cls_usage["out_tok"],
+            "extraction_model":   ms["extraction_llm"],
+            "ext_in_tok":         ext_usage["in_tok"],
+            "ext_out_tok":        ext_usage["out_tok"],
+            "z3_status":          z3_status,
+        })
 
-        if LOG_TO_BENCHMARK:
-            log_benchmark(benchmark_paths[label], {
-                "problem_id":     run_id,
-                "answer":         baseline_answer,
-                "correct_answer": gt,
-                "correct":        baseline_correct,
-                "in_tok":         baseline_usage["in_tok"],
-                "out_tok":        baseline_usage["out_tok"],
-                "time_ms":        baseline_ms,
-                "error":          baseline_error,
-                "model":          b["model"],
-            })
+    print(f"  Z3: {z3_status} \n correct: {ns_correct}  "
+          f"exact_global_match: {metrics['exact_global_constraint_match']} \n  ({gen_ms} ms)")
+    if not USE_GROUND_TRUTH_DOMAINS:
+        print(usage_line("Classifier", ms["classifier_llm"], ns["classifier_usage"]))
+    print(usage_line("Extraction", ms["extraction_llm"], ns["extraction_usage"]))
+    if ns.get("formatted_output"):
+        print("  --- Explanation ---")
+        print(ns["formatted_output"])
+    return ns_correct
 
-    # NS pipeline — once per model set
-    for ms in todo_model_sets:
-        print(f"  --- NS extract [{ms['name']}] ---")
 
-        extract_fn = partial(
-            extract_logic_problem,
-            model=ms["extraction_llm"],
-            finetuned=ms["extraction_llm"] in FINETUNED_MODELS,
-            rag=uses_rag(ms),
-        )
+def print_summary(labels: list[str], correct: dict, total: int, benchmark_paths: dict) -> None:
+    """Accuracy of each setup. correct[label] is the number right this session, out of total."""
+    print(f"\n{'='*60}")
+    print(f"TEST SUMMARY  ({'logged to sft_test.db' if LOG_TO_DB else 'DB logging disabled'})")
+    print(f"{'='*60}")
+    print(f"  Examples run this session : {total}")
+    print()
 
-        error_tb = None
-        t0 = time.time()
-        try:
-            ns = run_ns_pipeline(
-                problem,
-                extract_fn,
-                active_domains=active_domains,
-                use_ground_truth_domains=USE_GROUND_TRUTH_DOMAINS,
-                classifier_model=ms["classifier_llm"],
-                formatter_model=ms["formatting_llm"],
-                verbalize=True,
-            )
-        except Exception:
-            error_tb = traceback.format_exc()
-            ns = {"extracted": None, "z3_status": None, "question_results": None,
-                  "llm_calls": 0, "unmatched_errors": [], "formatted_output": None,
-                  "extraction_raw": None,
-                  "classifier_usage": new_usage(), "extraction_usage": new_usage()}
-        gen_ms = int((time.time() - t0) * 1000)
+    col_w = max((len(label) for label in labels), default=10) + 2
+    header = f"  {'Model':<{col_w}}  {'Correct':<10}  Accuracy"
+    print(header)
+    print(f"  {'-'*len(header.strip())}")
 
-        # Did the model land on exactly the right answer?
-        ns_correct = False
-        if ns.get("question_results"):
-            first_q = ns["question_results"][0]
-            correct_labels = [label for label, verified in first_q.items() if verified]
-            if len(correct_labels) == 1 and gt is not None:
-                ns_correct = correct_labels[0].upper() == gt.upper()
+    for label in labels:
+        count, n = correct[label], total
+        # With benchmark logging on, count from the setup's file so a resumed run reports every
+        # problem in the file, not just the ones run this session.
+        if label in benchmark_paths:
+            rows = load_benchmark_file(benchmark_paths[label])
+            count, n = sum(1 for r in rows if r["correct"]), len(rows)
+        pct = (count / n * 100) if n else 0
+        print(f"  {label:<{col_w}}  {f'{count}/{n}':<10}  {pct:.1f}%")
 
-        extracted_obj  = ns.get("extracted")
-        extracted_dict = extracted_obj.model_dump() if extracted_obj else None
-        # Store with nested evidence_text stripped (kept only on top-level constraints), matching
-        # how gold is serialized — model_dump_json would otherwise emit "evidence_text": null on
-        # every nested wrapper child. extracted_dict (above) stays unstripped for metrics/attribution.
-        extracted_json = (json.dumps(eval_metrics.strip_problem_nested_evidence(extracted_obj.model_dump()))
-                          if extracted_obj else None)
-        counts         = constraint_type_counts(extracted_obj) if extracted_obj else None
-        z3_status      = ns.get("z3_status")
+    if benchmark_paths:
+        print("\nCompare runs with:")
+        print("  python ../plots/benchmark_summary.py " + " ".join(os.path.basename(p) for p in benchmark_paths.values()))
 
-        metrics = eval_metrics.build_comparison_metrics(
-            gold, extracted_dict, active_domains, problem
-        )
 
-        # Attribute each extracted constraint to a span of the problem text.
-        # Option A (LLM evidence_text) when present, else entity-filtered BM25 fallback.
-        attribution_methods = attribution_spans = None
-        if extracted_dict is not None:
-            attribution_methods, attribution_spans = attribution.build_attribution(
-                extracted_dict, problem
-            )
+def main(argv: list[str] | None = None) -> None:
+    baselines, model_sets = choose_setups(argv)
+    labels = [ms["name"] for ms in model_sets] + [baseline_label(b) for b in baselines]
 
-        db_row = {
-            "run_id":                run_id,
-            "attempt_number":        1,
-            "extraction_model_name": ms["name"],
-            "environment":           "controlled",
-            "problem_text":          problem,
-            "active_domains":        active_domains,
-            "prompt_token_count":    None,
-            **metrics,
-            # Gold extraction, stored alongside the model's output so the DB is self-contained
-            # (decoupled from sft_test.jsonl). Keep the dataset's raw string verbatim for diff
-            # fidelity; fall back to serialising the parsed gold dict.
-            "expected_json":         (row["extracted_json"]
-                                      if isinstance(row.get("extracted_json"), str)
-                                      else (json.dumps(gold) if gold is not None else None)),
-            "extracted_json":        extracted_json,
-            "schema_valid":          extracted_obj is not None,
-            "constraint_type_counts": counts,
-            "z3_result":             z3_status.upper() if z3_status else ("ERROR" if error_tb else None),
-            "answer_correct":        ns_correct,
-            "ground_truth_answer":   gt,
-            "error_traceback":       error_tb,
-            "completion_token_count": None,
-            "generation_time_ms":    gen_ms,
-            "attribution_methods":   attribution_methods,
-            "attribution_spans":     attribution_spans,
-        }
-        if LOG_TO_DB:
-            log_attempt(db_row)
+    if LOG_TO_DB:
+        init_db()
+    benchmark_paths, done_ids = open_benchmarks(baselines, model_sets) if LOG_TO_BENCHMARK else ({}, {})
 
-        if LOG_TO_BENCHMARK:
-            cls_usage, ext_usage = ns["classifier_usage"], ns["extraction_usage"]
-            verified = ([l for l, v in ns["question_results"][0].items() if v]
-                        if ns.get("question_results") else [])
-            if USE_GROUND_TRUTH_DOMAINS:
-                predicted_domains = classifier_correct = None
-            else:
-                predicted_domains = ns.get("active_domains")  # missing if the classifier failed
-                classifier_correct = (predicted_domains is not None
-                                      and set(predicted_domains) == set(active_domains))
-            formatted = ns.get("formatted_output") or ""
-            log_benchmark(benchmark_paths[ms["name"]], {
-                "problem_id":         run_id,
-                # One verified label is the answer; several (ambiguous extraction) are joined.
-                "answer":             ",".join(verified) or None,
-                "correct_answer":     gt,
-                "correct":            ns_correct,
-                "in_tok":             cls_usage["in_tok"] + ext_usage["in_tok"],
-                "out_tok":            cls_usage["out_tok"] + ext_usage["out_tok"],
-                "time_ms":            gen_ms,
-                "error":              error_tb or (formatted if formatted.startswith("ERROR") else None),
-                "predicted_domains":  predicted_domains,
-                "correct_domains":    active_domains,
-                "classifier_correct": classifier_correct,
-                "classifier_model":   None if USE_GROUND_TRUTH_DOMAINS else ms["classifier_llm"],
-                "cls_in_tok":         cls_usage["in_tok"],
-                "cls_out_tok":        cls_usage["out_tok"],
-                "extraction_model":   ms["extraction_llm"],
-                "ext_in_tok":         ext_usage["in_tok"],
-                "ext_out_tok":        ext_usage["out_tok"],
-                "z3_status":          z3_status,
-            })
+    test_rows = load_test_set(TEST_SET_PATH, NUM_TEST_EXAMPLES)
+    correct = {label: 0 for label in labels}
+    problems_run = 0
 
-        record["ns_results"][ms["name"]] = {
-            "ns_correct": ns_correct,
-            "z3_status":  z3_status,
-            "exact_global": metrics["exact_global_constraint_match"],
-            "gen_ms":     gen_ms,
-        }
-        print(f"  Z3: {z3_status} \n correct: {ns_correct}  "
-              f"exact_global_match: {metrics['exact_global_constraint_match']} \n  ({gen_ms} ms)")
-        if not USE_GROUND_TRUTH_DOMAINS:
-            print(usage_line("Classifier", ms["classifier_llm"], ns["classifier_usage"]))
-        print(usage_line("Extraction", ms["extraction_llm"], ns["extraction_usage"]))
-        if ns.get("formatted_output"):
-            print("  --- Explanation ---")
-            print(ns["formatted_output"])
+    for i, row in enumerate(test_rows, 1):
+        run_id = row.get("run_id") or uuid.uuid4().hex
 
-    results.append(record)
+        # Setups that still need this problem (all of them unless resuming).
+        todo = [label for label in labels if run_id not in done_ids.get(label, set())]
+        if not todo:
+            print(f"[{i}/{len(test_rows)}] already done, skipping")
+            continue
 
-# ── SUMMARY ───────────────────────────────────────────────────────────────────
-total = len(results)
-print(f"\n{'='*60}")
-print(f"TEST SUMMARY  ({'logged to sft_test.db' if LOG_TO_DB else 'DB logging disabled'})")
-print(f"{'='*60}")
-print(f"  Examples run this session : {total}")
-print()
+        gt = derive_ground_truth(row["gold"], row["active_domains"])  # Z3 on the gold extraction
+        print(f"\n[{i}/{len(test_rows)}]")
+        print(f"  Problem: {row['problem_text']}")
 
-baseline_labels = [baseline_label(b) for b in BASELINE_MODELS] if RUN_BASELINE else []
-col_w = max((len(n) for n in [ms["name"] for ms in MODEL_SETS] + baseline_labels), default=10) + 2
-header = f"  {'Model':<{col_w}}  {'Correct':<10}  Accuracy"
-print(header)
-print(f"  {'-'*len(header.strip())}")
+        for b in baselines:
+            label = baseline_label(b)
+            if label in todo:
+                correct[label] += run_baseline(b, row["problem_text"], run_id, gt, benchmark_paths.get(label))
+        for ms in model_sets:
+            label = ms["name"]
+            if label in todo:
+                correct[label] += run_pipeline(ms, row, run_id, gt, benchmark_paths.get(label))
+        problems_run += 1
 
-def print_accuracy(label: str, count: int, n: int) -> None:
-    pct = (count / n * 100) if n else 0
-    print(f"  {label:<{col_w}}  {f'{count}/{n}':<10}  {pct:.1f}%")
+    print_summary(labels, correct, problems_run, benchmark_paths)
 
-# With benchmark logging on, count from each setup's file so a resumed run reports every
-# problem in the file, not just the ones run this session.
-for ms in MODEL_SETS:
-    if LOG_TO_BENCHMARK:
-        rows = load_benchmark_file(benchmark_paths[ms["name"]])
-        print_accuracy(ms["name"], sum(1 for r in rows if r["correct"]), len(rows))
-    else:
-        count = sum(1 for r in results if r["ns_results"].get(ms["name"], {}).get("ns_correct") is True)
-        print_accuracy(ms["name"], count, total)
 
-for label in baseline_labels:
-    if LOG_TO_BENCHMARK:
-        rows = load_benchmark_file(benchmark_paths[label])
-        print_accuracy(label, sum(1 for r in rows if r["correct"]), len(rows))
-    else:
-        count = sum(1 for r in results if r["baseline_correct"].get(label) is True)
-        print_accuracy(label, count, total)
-
-if LOG_TO_BENCHMARK:
-    print("\nCompare runs with:")
-    print("  python ../plots/benchmark_summary.py " + " ".join(os.path.basename(p) for p in benchmark_paths.values()))
+if __name__ == "__main__":
+    main()
