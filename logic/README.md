@@ -148,13 +148,13 @@ to `127.0.0.1` unless `HOST` is set, and to `PORT` if that is set.
 **3. Deploy to Cloud Run.**
 
 ```
-bash logic/deploy/deploy.sh --list   # show the files that would be uploaded
-bash logic/deploy/deploy.sh
+gcloud meta list-files-for-upload logic   # show the files that would be uploaded
+bash logic/deploy.sh
 ```
 
-[deploy.sh](deploy/deploy.sh) builds [Dockerfile](deploy/Dockerfile) and deploys it as the `ns-logic-demo`
+[deploy.sh](deploy.sh) builds [Dockerfile](Dockerfile) and deploys it as the `ns-logic-demo`
 service. The image runs the replay server; the chatbox is no longer deployed and runs locally
-only. [.gcloudignore](deploy/.gcloudignore) limits the upload to `pipeline/`, `replay/`, the two data
+only. [.gcloudignore](.gcloudignore) limits the upload to `pipeline/`, `replay/`, the two data
 files the server reads and the graphs in `data/plots/`.
 
 Live extraction is not built. `MODEL_OUTPUTS` in
