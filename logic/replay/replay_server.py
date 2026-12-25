@@ -11,7 +11,7 @@ Usage:
     python logic/replay/replay_server.py --no-browser
 
 HOST and PORT env vars override the address (Cloud Run sets PORT; deploy.sh sets HOST=0.0.0.0).
-Deploy with: bash logic/deploy.sh
+Deploy with: bash logic/deploy/deploy.sh
 
 Endpoints (GET):
     /                  the page, with the example list and the first trace embedded
