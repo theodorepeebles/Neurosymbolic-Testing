@@ -94,13 +94,15 @@ and `explanation_debug.py` all read from it, so first run `run.py` with `LOG_TO_
 
 | Command | What it does |
 |---|---|
-| `python run.py` | Scores the model over the test set. Settings are constants at the top. |
+| `python run.py` | Scores the default models over the test set. Defaults and settings are constants at the top. |
+| `python run.py --baseline gpt-oss:120b-cloud --think high` | Scores only that LLM, answering directly. |
+| `python run.py --pipeline SFT-0.6b-v4` | Scores only that pipeline setup. |
 | `python ../plots/plot_results.py` | Builds the benchmark graphs and tables in `data/plots/` from the files in `data/benchmark_runs/`. |
 | `python repl.py <run_id>` | Ask about one puzzle: `whynot`, `can`, `forces`. `--freetext` for plain English. |
 | `python ../chatbox/chatbox.py` | The same in a browser, at `localhost:8765`. |
 | `python ../eval/analyze.py` | Finds failure patterns in `sft_test.db`. |
 | `python ../eval/open_eval_viewer.py` | Builds and opens the report page. Run `analyze.py` first. |
-| `pytest ../tests` | Runs the solver and schema tests. No models needed, takes seconds. Also runs on GitHub for every PR. |
+| `pytest ../tests` | Runs the solver, schema and `run.py` option tests. No models needed, takes seconds. Also runs on GitHub for every PR. |
 | `python explanation_debug.py [run_id]` | Prints the full explanation for one puzzle. |
 | `python ../training/algorithmic_sft_generator.py --target 100` | Generates more training data. Needs `GEMINI_API_KEY`. |
 
