@@ -22,40 +22,67 @@ def test_import_does_not_start_a_benchmark():
 
 # ── command-line options ──────────────────────────────────────────────────────
 
+SFT = ["--pipeline", "SFT-0.6b-v4", "--classifier", "on", "--rag", "off"]
+
+
 @pytest.mark.parametrize("model, option, think", [
     ("gpt-oss:120b-cloud", "high", "high"),
     ("gemma4:31b-cloud", "on", True),
     ("gemma4:31b-cloud", "off", False),
 ])
 def test_baseline_option_runs_only_that_baseline(model, option, think):
-    baselines, model_sets, lsat = run.choose_setups(["--baseline", model, "--think", option])
+    baselines, model_sets, _ = run.choose_setups(["--baseline", model, "--think", option])
     assert baselines == [{"model": model, "think": think}]
     assert model_sets == []
-    assert lsat is False
 
 
-@pytest.mark.parametrize("option, use_classifier", [("on", True), ("off", False)])
-def test_pipeline_option_runs_only_that_pipeline(option, use_classifier):
-    baselines, model_sets, lsat = run.choose_setups(["--pipeline", "SFT-0.6b-v4", "--classifier", option])
+@pytest.mark.parametrize("classifier", ["on", "off"])
+@pytest.mark.parametrize("rag", ["on", "off"])
+def test_pipeline_option_runs_only_that_pipeline(classifier, rag):
+    baselines, model_sets, _ = run.choose_setups(
+        ["--pipeline", "qwen3:0.6b", "--classifier", classifier, "--rag", rag])
     assert baselines == []
-    assert [(ms["name"], ms["use_classifier"]) for ms in model_sets] == [
-        ("SFT_Extraction_Qwen3_0.6b-v4", use_classifier)]
-    assert lsat is False
+    assert [(ms["name"], ms["use_classifier"], ms["use_rag"]) for ms in model_sets] == [
+        ("qwen3:0.6b", classifier == "on", rag == "on")]
 
 
-def test_pipeline_baseline_and_lsat_combine():
-    baselines, model_sets, lsat = run.choose_setups(
-        ["--pipeline", "SFT-0.6b-v4", "--classifier", "on", "--baseline", "gemma4:31b-cloud", "--think", "on", "--lsat"])
+def test_optional_settings():
+    _, _, args = run.choose_setups(SFT)
+    assert (args.lsat, args.limit, args.resume) == (False, None, True)
+    _, _, args = run.choose_setups(SFT + ["--lsat", "--limit", "5", "--no-resume"])
+    assert (args.lsat, args.limit, args.resume) == (True, 5, False)
+
+
+def test_pipeline_and_baseline_combine():
+    baselines, model_sets, _ = run.choose_setups(SFT + ["--baseline", "gemma4:31b-cloud", "--think", "on"])
     assert len(baselines) == len(model_sets) == 1
-    assert lsat is True
 
 
-def test_classifier_option_sets_the_results_filename(tmp_path, monkeypatch):
+@pytest.mark.parametrize("classifier, rag, lsat, path", [
+    ("off", "off", False, "std/ns__qwen3-0.6b__cls-gt.jsonl"),
+    ("on",  "off", False, "std/ns__qwen3-0.6b__cls-qwen3-8b.jsonl"),
+    ("off", "on",  False, "rag/ns__qwen3-0.6b-RAG__cls-gt.jsonl"),
+    ("on",  "off", True,  "lsat/ns__qwen3-0.6b__cls-qwen3-8b.jsonl"),
+    ("on",  "on",  True,  "lsat/ns__qwen3-0.6b-RAG__cls-qwen3-8b.jsonl"),
+])
+def test_each_setup_has_its_own_results_file(classifier, rag, lsat, path, tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "BENCHMARK_DIR", str(tmp_path / "std"))
+    monkeypatch.setattr(run, "BENCHMARK_RAG_DIR", str(tmp_path / "rag"))
+    monkeypatch.setattr(run, "BENCHMARK_LSAT_DIR", str(tmp_path / "lsat"))
+    _, model_sets, _ = run.choose_setups(["--pipeline", "qwen3:0.6b", "--classifier", classifier, "--rag", rag])
+    run.open_benchmarks([], model_sets, lsat, resume=True)
+    assert [p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*.jsonl")] == [path]
+
+
+@pytest.mark.parametrize("resume, done", [(True, {"p1"}), (False, set())])
+def test_resume_keeps_earlier_results(resume, done, tmp_path, monkeypatch):
     monkeypatch.setattr(run, "BENCHMARK_DIR", str(tmp_path))
-    for option in ("on", "off"):
-        run.open_benchmarks(*run.choose_setups(["--pipeline", "SFT-0.6b-v4", "--classifier", option]))
-    assert sorted(p.name for p in tmp_path.iterdir()) == [
-        "ns__SFT-0.6b-v4__cls-gt.jsonl", "ns__SFT-0.6b-v4__cls-qwen3-4b-q4_K_M.jsonl"]
+    earlier = tmp_path / "baseline__any__think-on.jsonl"
+    earlier.write_text('{"problem_id": "p1"}\n', encoding="utf-8")
+    baseline = {"model": "any", "think": True}
+    _, done_ids = run.open_benchmarks([baseline], [], lsat=False, resume=resume)
+    assert done_ids == {run.baseline_label(baseline): done}
+    assert (earlier.read_text(encoding="utf-8") == "") == (not resume)
 
 
 @pytest.mark.parametrize("options, message", [
@@ -63,12 +90,17 @@ def test_classifier_option_sets_the_results_filename(tmp_path, monkeypatch):
     (["--lsat"], "nothing to run"),
     (["--baseline", "gemma4:31b-cloud"], "--baseline and --think go together"),
     (["--think", "high"], "--baseline and --think go together"),
-    (["--pipeline", "SFT-0.6b-v4"], "--pipeline and --classifier go together"),
-    (["--classifier", "on"], "--pipeline and --classifier go together"),
-    (["--pipeline", "SFT-0.6b-v4", "--classifier", "off", "--lsat"], "--lsat needs --classifier on"),
+    (["--pipeline", "SFT-0.6b-v4"], "--pipeline needs --classifier and --rag"),
+    (["--pipeline", "SFT-0.6b-v4", "--classifier", "on"], "--pipeline needs --classifier and --rag"),
+    (["--pipeline", "SFT-0.6b-v4", "--rag", "off"], "--pipeline needs --classifier and --rag"),
+    (["--classifier", "on"], "only go with --pipeline"),
+    (["--rag", "off"], "only go with --pipeline"),
+    (["--pipeline", "SFT-0.6b-v4", "--classifier", "off", "--rag", "off", "--lsat"], "--lsat needs --classifier on"),
+    (["--pipeline", "SFT-0.6b-v4", "--classifier", "on", "--rag", "on"], "use --rag off"),
+    (SFT + ["--limit", "0"], "argument --limit"),
     (["--baseline", "gpt-oss:120b-cloud", "--think", "off"], "--think low or --think high"),
     (["--baseline", "nemotron-3-super:cloud", "--think", "off"], "use --think on"),
-    (["--pipeline", "no-such-setup", "--classifier", "on"], "no pipeline setup named"),
+    (["--pipeline", "no-such-setup", "--classifier", "on", "--rag", "off"], "no pipeline setup named"),
 ])
 def test_bad_options_are_rejected(options, message, capsys):
     with pytest.raises(SystemExit):

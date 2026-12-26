@@ -7,12 +7,13 @@ extraction stored in the row, and logs a full per-row comparison into sft_test.d
 
 When every row has been processed, sft_test.db is fully populated for analysis.
 
-    python run.py --baseline gpt-oss:120b-cloud --think high     a direct-LLM baseline
-    python run.py --pipeline SFT-0.6b-v4 --classifier on         a MODEL_SETS entry
-    python run.py --pipeline SFT-0.6b-v4 --classifier on --lsat  the same, on real LSAT questions
+    python run.py --baseline gpt-oss:120b-cloud --think high               a direct-LLM baseline
+    python run.py --pipeline SFT-0.6b-v4 --classifier on --rag off         a MODEL_SETS entry
+    python run.py --pipeline SFT-0.6b-v4 --classifier on --rag off --lsat  the same, on real LSAT questions
 
 There are no default setups: each run needs --baseline, --pipeline or both.
-The other settings are constants below. Importing this file runs nothing.
+Optional: --limit 5 runs only the first 5 puzzles, and --no-resume starts over instead of
+continuing a stopped run. The logging settings are constants below. Importing this file runs nothing.
 """
 
 import argparse
@@ -37,24 +38,12 @@ import eval_metrics
 import attribution
 
 # ── CONFIG ─────────────────────────────────────────────────────────────────────
-# How many test examples to run. None = all of them.
-NUM_TEST_EXAMPLES = None
-
-# True: non-finetuned extraction models get the 3 most similar training puzzles (with gold
-# JSON) as prompt examples instead of the static ones (see rag.py). Fine-tuned models are
-# unaffected. RAG runs are saved to data/benchmark_runs_rag/ with a -RAG suffix.
-USE_RAG = True
-
 # Puzzles without gold JSON (LSAT) are never logged to the DB, which compares against it.
 LOG_TO_DB = False
 
 # Write one JSONL file per setup (pipeline model set / baseline) to data/benchmark_runs/
-# (data/benchmark_runs_lsat/ with --lsat), one line per problem. Summarize with: python ../plots/benchmark_summary.py FILE.jsonl [FILE.jsonl ...]
+# (benchmark_runs_rag/ with --rag on, benchmark_runs_lsat/ with --lsat), one line per problem. Summarize with: python ../plots/benchmark_summary.py FILE.jsonl [FILE.jsonl ...]
 LOG_TO_BENCHMARK = True
-
-# True: keep each setup's existing file and skip problems already in it, so a run stopped
-# with Ctrl+C picks up where it left off. False: empty the file and start that setup over.
-RESUME = True
 
 TEST_SET_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "sft_test.jsonl")
 LSAT_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "ar_lsat_test.json")
@@ -81,10 +70,6 @@ THINK_OPTIONS = {"on": True, "off": False, "low": "low", "high": "high"}
 # Models extracted with finetuned=True (minimal FT_EXTRACTION_SYSTEM prompt, raw JSON).
 # All others use the default rich domain-specific prompt with examples.
 FINETUNED_MODELS = {"SFT_Extraction_Qwen3_0.6b-v4"}
-
-
-def uses_rag(ms: dict) -> bool:
-    return USE_RAG and ms["extraction_llm"] not in FINETUNED_MODELS
 
 
 def load_test_set(path: str, limit=None) -> list[dict]:
@@ -193,26 +178,42 @@ def think_problem(model: str, think) -> str | None:
     return None
 
 
-def choose_setups(argv: list[str] | None = None) -> tuple[list[dict], list[dict], bool]:
-    """Read the command-line options and return (baselines, model_sets, lsat).
-    Each model set gets a "use_classifier" key from --classifier. lsat is True to run on the
-    LSAT questions instead of sft_test.jsonl."""
+def positive_int(text: str) -> int:
+    n = int(text)
+    if n < 1:
+        raise ValueError
+    return n
+
+
+def choose_setups(argv: list[str] | None = None) -> tuple[list[dict], list[dict], argparse.Namespace]:
+    """Read the command-line options and return (baselines, model_sets, args).
+    Each model set gets "use_classifier" and "use_rag" keys from --classifier and --rag.
+    args has the options that apply to the whole run: lsat, limit and resume."""
     parser = argparse.ArgumentParser(
         description="Score the pipeline, a direct-LLM baseline, or both on the test set.")
     parser.add_argument("--baseline", metavar="MODEL", help="run this direct-LLM baseline (needs --think)")
     parser.add_argument("--think", choices=THINK_OPTIONS, help="thinking mode for --baseline")
-    parser.add_argument("--pipeline", metavar="NAME", help="run this MODEL_SETS entry (needs --classifier)")
+    parser.add_argument("--pipeline", metavar="NAME", help="run this MODEL_SETS entry (needs --classifier and --rag)")
     parser.add_argument("--classifier", choices=["on", "off"],
                         help="for --pipeline. on: the classifier predicts each puzzle's domains. "
                              "off: use the ground-truth domains from the test set")
+    parser.add_argument("--rag", choices=["on", "off"],
+                        help="for --pipeline. on: put the 3 most similar training puzzles in the prompt "
+                             "(see rag.py). off: use the static examples. Fine-tuned models need off")
     parser.add_argument("--lsat", action="store_true",
                         help="use real LSAT questions (get them with data/download_lsat.py)")
+    parser.add_argument("--limit", type=positive_int, metavar="N", help="run only the first N puzzles (default: all)")
+    parser.add_argument("--no-resume", dest="resume", action="store_false",
+                        help="empty each setup's results file and start over "
+                             "(default: keep it and skip the puzzles already in it)")
     args = parser.parse_args(argv)
 
     if (args.baseline is None) != (args.think is None):
         parser.error("--baseline and --think go together")
-    if (args.pipeline is None) != (args.classifier is None):
-        parser.error("--pipeline and --classifier go together")
+    if args.pipeline is not None and (args.classifier is None or args.rag is None):
+        parser.error("--pipeline needs --classifier and --rag")
+    if args.pipeline is None and (args.classifier is not None or args.rag is not None):
+        parser.error("--classifier and --rag only go with --pipeline")
     if args.baseline is None and args.pipeline is None:
         parser.error("nothing to run: use --pipeline, --baseline or both")
     if args.lsat and args.classifier == "off":
@@ -230,26 +231,28 @@ def choose_setups(argv: list[str] | None = None) -> tuple[list[dict], list[dict]
         if ms is None:
             names = ", ".join(m.get("short") or m["name"] for m in MODEL_SETS)
             parser.error(f"no pipeline setup named {args.pipeline!r} (choose from: {names})")
-        model_sets = [{**ms, "use_classifier": args.classifier == "on"}]
-    return baselines, model_sets, args.lsat
+        if args.rag == "on" and ms["extraction_llm"] in FINETUNED_MODELS:
+            parser.error(f"{args.pipeline} is fine-tuned and doesn't use prompt examples: use --rag off")
+        model_sets = [{**ms, "use_classifier": args.classifier == "on", "use_rag": args.rag == "on"}]
+    return baselines, model_sets, args
 
 
-def open_benchmarks(baselines: list[dict], model_sets: list[dict], lsat: bool = False) -> tuple[dict, dict]:
+def open_benchmarks(baselines: list[dict], model_sets: list[dict], lsat: bool, resume: bool) -> tuple[dict, dict]:
     """Open one benchmark file per setup. Returns (paths, done_ids), both keyed by setup label.
-    With RESUME, existing results are kept and done_ids holds the problems already in each file."""
+    With resume, existing results are kept and done_ids holds the problems already in each file."""
     paths, done_ids = {}, {}
 
     def open_one(label: str, filename: str, benchmark_dir: str) -> None:
-        if RESUME:
+        if resume:
             paths[label], done_ids[label] = resume_benchmark_file(filename, benchmark_dir)
         else:
             paths[label], done_ids[label] = start_benchmark_file(filename, benchmark_dir), set()
 
     for ms in model_sets:
         cls = ms["classifier_llm"] if ms["use_classifier"] else None
-        name = (ms.get("short") or ms["name"]) + ("-RAG" if uses_rag(ms) else "")
+        name = (ms.get("short") or ms["name"]) + ("-RAG" if ms["use_rag"] else "")
         open_one(ms["name"], pipeline_filename(name, cls),
-                 BENCHMARK_LSAT_DIR if lsat else BENCHMARK_RAG_DIR if uses_rag(ms) else BENCHMARK_DIR)
+                 BENCHMARK_LSAT_DIR if lsat else BENCHMARK_RAG_DIR if ms["use_rag"] else BENCHMARK_DIR)
     for b in baselines:
         open_one(baseline_label(b), baseline_filename(b["model"], b["think"]),
                  BENCHMARK_LSAT_DIR if lsat else BENCHMARK_DIR)
@@ -304,7 +307,7 @@ def run_pipeline(ms: dict, row: dict, run_id: str, gt: str | None, benchmark_pat
         extract_logic_problem,
         model=ms["extraction_llm"],
         finetuned=ms["extraction_llm"] in FINETUNED_MODELS,
-        rag=uses_rag(ms),
+        rag=ms["use_rag"],
     )
 
     error_tb = None
@@ -462,15 +465,15 @@ def print_summary(labels: list[str], correct: dict, total: int, benchmark_paths:
 
 
 def main(argv: list[str] | None = None) -> None:
-    baselines, model_sets, lsat = choose_setups(argv)
+    baselines, model_sets, args = choose_setups(argv)
     labels = [ms["name"] for ms in model_sets] + [baseline_label(b) for b in baselines]
 
     # Load the puzzles first, so a missing LSAT file stops the run before anything is created.
-    test_rows = (load_lsat(LSAT_PATH, NUM_TEST_EXAMPLES) if lsat
-                 else load_test_set(TEST_SET_PATH, NUM_TEST_EXAMPLES))
+    test_rows = load_lsat(LSAT_PATH, args.limit) if args.lsat else load_test_set(TEST_SET_PATH, args.limit)
     if LOG_TO_DB:
         init_db()
-    benchmark_paths, done_ids = open_benchmarks(baselines, model_sets, lsat) if LOG_TO_BENCHMARK else ({}, {})
+    benchmark_paths, done_ids = (open_benchmarks(baselines, model_sets, args.lsat, args.resume)
+                                 if LOG_TO_BENCHMARK else ({}, {}))
 
     correct = {label: 0 for label in labels}
     problems_run = 0

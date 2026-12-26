@@ -94,9 +94,10 @@ and `explanation_debug.py` all read from it, so first run `run.py` with `LOG_TO_
 
 | Command | What it does |
 |---|---|
-| `python run.py --baseline gpt-oss:120b-cloud --think high` | Scores that LLM on the test set, answering directly. Other settings are constants at the top of `run.py`. |
-| `python run.py --pipeline SFT-0.6b-v4 --classifier on` | Scores that pipeline setup. `--classifier off` skips the classifier and uses the correct puzzle types from the dataset. |
-| `python run.py --pipeline SFT-0.6b-v4 --classifier on --lsat` | The same on 230 real LSAT questions. Works with `--baseline` too. Run `python ../data/download_lsat.py` first. Results go to `data/benchmark_runs_lsat/`. |
+| `python run.py --baseline gpt-oss:120b-cloud --think high` | Scores that LLM on the test set, answering directly. |
+| `python run.py --pipeline SFT-0.6b-v4 --classifier on --rag off` | Scores that pipeline setup. `--classifier off` skips the classifier and uses the correct puzzle types from the dataset. `--rag on` puts similar training puzzles in the prompt (not for fine-tuned models). |
+| `python run.py --pipeline SFT-0.6b-v4 --classifier on --rag off --lsat` | The same on 230 real LSAT questions. Works with `--baseline` too. Run `python ../data/download_lsat.py` first. Results go to `data/benchmark_runs_lsat/`. |
+| `python run.py ... --limit 5` | Runs only the first 5 puzzles. Reruns skip puzzles already done; `--no-resume` starts over. |
 | `python ../plots/plot_results.py` | Builds the benchmark graphs and tables in `data/plots/` from the files in `data/benchmark_runs/`. |
 | `python repl.py <run_id>` | Ask about one puzzle: `whynot`, `can`, `forces`. `--freetext` for plain English. |
 | `python ../chatbox/chatbox.py` | The same in a browser, at `localhost:8765`. |
