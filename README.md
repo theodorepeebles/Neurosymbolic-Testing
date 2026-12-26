@@ -69,7 +69,7 @@ The fine-tuned 0.6B model's weights are not uploaded to GitHub (see [Reproduce t
 
 ## RAG pilot: retrieved examples for the base 0.6B
 
-A separate experiment: can the *base* Qwen3-0.6B, without fine-tuning, extract better if its prompt shows worked examples that look like the puzzle? With `USE_RAG` on, [rag.py](logic/pipeline/rag.py) loads the 915 training puzzles into an in-memory Chroma collection, which embeds each puzzle's text. For each test puzzle it finds the 3 most similar training puzzles and puts them in the extraction prompt, each as puzzle text plus its gold JSON. They replace the prompt's hand-written examples. Retrieval only ever searches the training set.
+A separate experiment: can the *base* Qwen3-0.6B, without fine-tuning, extract better if its prompt shows worked examples that look like the puzzle? With `--rag on`, [rag.py](logic/pipeline/rag.py) loads the 915 training puzzles into an in-memory Chroma collection, which embeds each puzzle's text. For each test puzzle it finds the 3 most similar training puzzles and puts them in the extraction prompt, each as puzzle text plus its gold JSON. They replace the prompt's hand-written examples. Retrieval only ever searches the training set.
 
 ![RAG vs. no RAG](logic/data/plots/6_rag_vs_no_rag.png)
 
@@ -106,13 +106,13 @@ Requires Python 3.12 and [Ollama](https://ollama.com) running locally: every mod
 ```
 pip install -r requirements.txt
 cd logic/pipeline
-python run.py --baseline gpt-oss:120b-cloud --think high   # one run per baseline and thinking mode
-python run.py --pipeline SFT-0.6b-v4                       # the pipeline
-python ../plots/plot_results.py                            # graphs and tables -> logic/data/plots/
+python run.py --baseline gpt-oss:120b-cloud --think high         # one run per baseline and thinking mode
+python run.py --pipeline SFT-0.6b-v4 --classifier on --rag off   # the pipeline
+python ../plots/plot_results.py                                  # graphs and tables -> logic/data/plots/
 ```
 
-- For the pipeline run, first set `USE_GROUND_TRUTH_DOMAINS = False` in [run.py](logic/pipeline/run.py), so the classifier picks the domains. Other settings are also constants at the top. Each setup writes one file to [logic/data/benchmark_runs/](logic/data/benchmark_runs/). With `RESUME = True`, a stopped run picks up where it left off.
-- For the RAG pilot, run `python run.py --pipeline qwen3:0.6b` with `USE_GROUND_TRUTH_DOMAINS = True`, once with `USE_RAG = False` and once with `True`. RAG runs write to [logic/data/benchmark_runs_rag/](logic/data/benchmark_runs_rag/). Then `python ../plots/plot_rag_results.py` draws graph 6.
+- `--classifier on` makes the classifier pick each puzzle's types; `off` uses the correct types from the dataset. Each setup writes one file to [logic/data/benchmark_runs/](logic/data/benchmark_runs/). Rerunning a stopped command picks up where it left off; add `--no-resume` to start over, or `--limit 5` to run only the first 5 puzzles.
+- For the RAG pilot, run `python run.py --pipeline qwen3:0.6b --classifier off`, once with `--rag off` and once with `--rag on`. RAG runs write to [logic/data/benchmark_runs_rag/](logic/data/benchmark_runs_rag/). Then `python ../plots/plot_rag_results.py` draws graph 6.
 
 ## Repo layout
 

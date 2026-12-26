@@ -7,12 +7,13 @@ extraction stored in the row, and logs a full per-row comparison into sft_test.d
 
 When every row has been processed, sft_test.db is fully populated for analysis.
 
-    python run.py                                              the defaults (DEFAULT_* below)
-    python run.py --baseline gpt-oss:120b-cloud --think high   only this direct-LLM baseline
-    python run.py --pipeline SFT-0.6b-v4                       only this MODEL_SETS entry
-    python run.py --pipeline SFT-0.6b-v4 --lsat                the same, on real LSAT questions
+    python run.py --baseline gpt-oss:120b-cloud --think high               a direct-LLM baseline
+    python run.py --pipeline SFT-0.6b-v4 --classifier on --rag off         a MODEL_SETS entry
+    python run.py --pipeline SFT-0.6b-v4 --classifier on --rag off --lsat  the same, on real LSAT questions
 
-The other settings are constants below. Importing this file runs nothing.
+There are no default setups: each run needs --baseline, --pipeline or both.
+Optional: --limit 5 runs only the first 5 puzzles, and --no-resume starts over instead of
+continuing a stopped run. The logging settings are constants below. Importing this file runs nothing.
 """
 
 import argparse
@@ -37,30 +38,12 @@ import eval_metrics
 import attribution
 
 # ── CONFIG ─────────────────────────────────────────────────────────────────────
-# How many test examples to run. None = all of them.
-NUM_TEST_EXAMPLES = None
-
-# True: skip the classifier and feed each problem's ground-truth active_domains
-# (from sft_test.jsonl) into the pipeline, so domains are always correct.
-# False: predict domains at runtime with each MODEL_SETS entry's classifier_llm.
-# LSAT questions have no ground-truth domains, so --lsat always uses the classifier.
-USE_GROUND_TRUTH_DOMAINS = True
-
-# True: non-finetuned extraction models get the 3 most similar training puzzles (with gold
-# JSON) as prompt examples instead of the static ones (see rag.py). Fine-tuned models are
-# unaffected. RAG runs are saved to data/benchmark_runs_rag/ with a -RAG suffix.
-USE_RAG = True
-
 # Puzzles without gold JSON (LSAT) are never logged to the DB, which compares against it.
 LOG_TO_DB = False
 
 # Write one JSONL file per setup (pipeline model set / baseline) to data/benchmark_runs/
-# (data/benchmark_runs_lsat/ with --lsat), one line per problem. Summarize with: python ../plots/benchmark_summary.py FILE.jsonl [FILE.jsonl ...]
+# (benchmark_runs_rag/ with --rag on, benchmark_runs_lsat/ with --lsat), one line per problem. Summarize with: python ../plots/benchmark_summary.py FILE.jsonl [FILE.jsonl ...]
 LOG_TO_BENCHMARK = True
-
-# True: keep each setup's existing file and skip problems already in it, so a run stopped
-# with Ctrl+C picks up where it left off. False: empty the file and start that setup over.
-RESUME = True
 
 TEST_SET_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "sft_test.jsonl")
 LSAT_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "ar_lsat_test.json")
@@ -82,20 +65,11 @@ MODEL_SETS = [
     },
 ]
 
-# What a plain `python run.py` runs. Either list can be empty.
-DEFAULT_PIPELINES = ["qwen3:0.6b"]
-# Direct-LLM baselines, each run once per problem. "think": True, False, "low" or "high".
-DEFAULT_BASELINES = [{"model": "nemotron-3-nano:30b-cloud", "think": True}]
-
 THINK_OPTIONS = {"on": True, "off": False, "low": "low", "high": "high"}
 
 # Models extracted with finetuned=True (minimal FT_EXTRACTION_SYSTEM prompt, raw JSON).
 # All others use the default rich domain-specific prompt with examples.
 FINETUNED_MODELS = {"SFT_Extraction_Qwen3_0.6b-v4"}
-
-
-def uses_rag(ms: dict) -> bool:
-    return USE_RAG and ms["extraction_llm"] not in FINETUNED_MODELS
 
 
 def load_test_set(path: str, limit=None) -> list[dict]:
@@ -204,23 +178,46 @@ def think_problem(model: str, think) -> str | None:
     return None
 
 
-def choose_setups(argv: list[str] | None = None) -> tuple[list[dict], list[dict], bool]:
-    """Read the command-line options and return (baselines, model_sets, lsat). lsat is True
-    to run them on the LSAT questions instead of sft_test.jsonl."""
+def positive_int(text: str) -> int:
+    n = int(text)
+    if n < 1:
+        raise ValueError
+    return n
+
+
+def choose_setups(argv: list[str] | None = None) -> tuple[list[dict], list[dict], argparse.Namespace]:
+    """Read the command-line options and return (baselines, model_sets, args).
+    Each model set gets "use_classifier" and "use_rag" keys from --classifier and --rag.
+    args has the options that apply to the whole run: lsat, limit and resume."""
     parser = argparse.ArgumentParser(
-        description="Score the pipeline and direct-LLM baselines on the test set. "
-                    "With no options, runs the defaults set at the top of this file.")
-    parser.add_argument("--baseline", metavar="MODEL", help="run only this direct-LLM baseline (needs --think)")
+        description="Score the pipeline, a direct-LLM baseline, or both on the test set.")
+    parser.add_argument("--baseline", metavar="MODEL", help="run this direct-LLM baseline (needs --think)")
     parser.add_argument("--think", choices=THINK_OPTIONS, help="thinking mode for --baseline")
-    parser.add_argument("--pipeline", metavar="NAME", help="run only this MODEL_SETS entry")
+    parser.add_argument("--pipeline", metavar="NAME", help="run this MODEL_SETS entry (needs --classifier and --rag)")
+    parser.add_argument("--classifier", choices=["on", "off"],
+                        help="for --pipeline. on: the classifier predicts each puzzle's domains. "
+                             "off: use the ground-truth domains from the test set")
+    parser.add_argument("--rag", choices=["on", "off"],
+                        help="for --pipeline. on: put the 3 most similar training puzzles in the prompt "
+                             "(see rag.py). off: use the static examples. Fine-tuned models need off")
     parser.add_argument("--lsat", action="store_true",
                         help="use real LSAT questions (get them with data/download_lsat.py)")
+    parser.add_argument("--limit", type=positive_int, metavar="N", help="run only the first N puzzles (default: all)")
+    parser.add_argument("--no-resume", dest="resume", action="store_false",
+                        help="empty each setup's results file and start over "
+                             "(default: keep it and skip the puzzles already in it)")
     args = parser.parse_args(argv)
 
     if (args.baseline is None) != (args.think is None):
         parser.error("--baseline and --think go together")
+    if args.pipeline is not None and (args.classifier is None or args.rag is None):
+        parser.error("--pipeline needs --classifier and --rag")
+    if args.pipeline is None and (args.classifier is not None or args.rag is not None):
+        parser.error("--classifier and --rag only go with --pipeline")
     if args.baseline is None and args.pipeline is None:
-        return DEFAULT_BASELINES, [find_model_set(name) for name in DEFAULT_PIPELINES], args.lsat
+        parser.error("nothing to run: use --pipeline, --baseline or both")
+    if args.lsat and args.classifier == "off":
+        parser.error("--lsat needs --classifier on: LSAT questions have no ground-truth domains")
 
     baselines, model_sets = [], []
     if args.baseline is not None:
@@ -234,26 +231,28 @@ def choose_setups(argv: list[str] | None = None) -> tuple[list[dict], list[dict]
         if ms is None:
             names = ", ".join(m.get("short") or m["name"] for m in MODEL_SETS)
             parser.error(f"no pipeline setup named {args.pipeline!r} (choose from: {names})")
-        model_sets = [ms]
-    return baselines, model_sets, args.lsat
+        if args.rag == "on" and ms["extraction_llm"] in FINETUNED_MODELS:
+            parser.error(f"{args.pipeline} is fine-tuned and doesn't use prompt examples: use --rag off")
+        model_sets = [{**ms, "use_classifier": args.classifier == "on", "use_rag": args.rag == "on"}]
+    return baselines, model_sets, args
 
 
-def open_benchmarks(baselines: list[dict], model_sets: list[dict], lsat: bool = False) -> tuple[dict, dict]:
+def open_benchmarks(baselines: list[dict], model_sets: list[dict], lsat: bool, resume: bool) -> tuple[dict, dict]:
     """Open one benchmark file per setup. Returns (paths, done_ids), both keyed by setup label.
-    With RESUME, existing results are kept and done_ids holds the problems already in each file."""
+    With resume, existing results are kept and done_ids holds the problems already in each file."""
     paths, done_ids = {}, {}
 
     def open_one(label: str, filename: str, benchmark_dir: str) -> None:
-        if RESUME:
+        if resume:
             paths[label], done_ids[label] = resume_benchmark_file(filename, benchmark_dir)
         else:
             paths[label], done_ids[label] = start_benchmark_file(filename, benchmark_dir), set()
 
     for ms in model_sets:
-        cls = None if USE_GROUND_TRUTH_DOMAINS and not lsat else ms["classifier_llm"]
-        name = (ms.get("short") or ms["name"]) + ("-RAG" if uses_rag(ms) else "")
+        cls = ms["classifier_llm"] if ms["use_classifier"] else None
+        name = (ms.get("short") or ms["name"]) + ("-RAG" if ms["use_rag"] else "")
         open_one(ms["name"], pipeline_filename(name, cls),
-                 BENCHMARK_LSAT_DIR if lsat else BENCHMARK_RAG_DIR if uses_rag(ms) else BENCHMARK_DIR)
+                 BENCHMARK_LSAT_DIR if lsat else BENCHMARK_RAG_DIR if ms["use_rag"] else BENCHMARK_DIR)
     for b in baselines:
         open_one(baseline_label(b), baseline_filename(b["model"], b["think"]),
                  BENCHMARK_LSAT_DIR if lsat else BENCHMARK_DIR)
@@ -300,7 +299,7 @@ def run_pipeline(ms: dict, row: dict, run_id: str, gt: str | None, benchmark_pat
     problem        = row["problem_text"]
     active_domains = row["active_domains"]
     gold           = row["gold"]
-    use_gt_domains = USE_GROUND_TRUTH_DOMAINS and active_domains is not None
+    use_classifier = ms["use_classifier"]
 
     print(f"  --- NS extract [{ms['name']}] ---")
 
@@ -308,7 +307,7 @@ def run_pipeline(ms: dict, row: dict, run_id: str, gt: str | None, benchmark_pat
         extract_logic_problem,
         model=ms["extraction_llm"],
         finetuned=ms["extraction_llm"] in FINETUNED_MODELS,
-        rag=uses_rag(ms),
+        rag=ms["use_rag"],
     )
 
     error_tb = None
@@ -318,7 +317,7 @@ def run_pipeline(ms: dict, row: dict, run_id: str, gt: str | None, benchmark_pat
             problem,
             extract_fn,
             active_domains=active_domains,
-            use_ground_truth_domains=use_gt_domains,
+            use_ground_truth_domains=not use_classifier,
             classifier_model=ms["classifier_llm"],
             formatter_model=ms["formatting_llm"],
             verbalize=True,
@@ -398,7 +397,7 @@ def run_pipeline(ms: dict, row: dict, run_id: str, gt: str | None, benchmark_pat
         verified = ([l for l, v in ns["question_results"][0].items() if v]
                     if ns.get("question_results") else [])
         predicted_domains = classifier_correct = None
-        if not use_gt_domains:
+        if use_classifier:
             predicted_domains = ns.get("active_domains")  # missing if the classifier failed
             if active_domains is not None:
                 classifier_correct = (predicted_domains is not None
@@ -417,7 +416,7 @@ def run_pipeline(ms: dict, row: dict, run_id: str, gt: str | None, benchmark_pat
             "predicted_domains":  predicted_domains,
             "correct_domains":    active_domains,
             "classifier_correct": classifier_correct,
-            "classifier_model":   None if use_gt_domains else ms["classifier_llm"],
+            "classifier_model":   ms["classifier_llm"] if use_classifier else None,
             "cls_in_tok":         cls_usage["in_tok"],
             "cls_out_tok":        cls_usage["out_tok"],
             "extraction_model":   ms["extraction_llm"],
@@ -428,7 +427,7 @@ def run_pipeline(ms: dict, row: dict, run_id: str, gt: str | None, benchmark_pat
 
     print(f"  Z3: {z3_status} \n correct: {ns_correct}  "
           f"exact_global_match: {metrics.get('exact_global_constraint_match')} \n  ({gen_ms} ms)")
-    if not use_gt_domains:
+    if use_classifier:
         print(usage_line("Classifier", ms["classifier_llm"], ns["classifier_usage"]))
     print(usage_line("Extraction", ms["extraction_llm"], ns["extraction_usage"]))
     if ns.get("formatted_output"):
@@ -466,15 +465,15 @@ def print_summary(labels: list[str], correct: dict, total: int, benchmark_paths:
 
 
 def main(argv: list[str] | None = None) -> None:
-    baselines, model_sets, lsat = choose_setups(argv)
+    baselines, model_sets, args = choose_setups(argv)
     labels = [ms["name"] for ms in model_sets] + [baseline_label(b) for b in baselines]
 
     # Load the puzzles first, so a missing LSAT file stops the run before anything is created.
-    test_rows = (load_lsat(LSAT_PATH, NUM_TEST_EXAMPLES) if lsat
-                 else load_test_set(TEST_SET_PATH, NUM_TEST_EXAMPLES))
+    test_rows = load_lsat(LSAT_PATH, args.limit) if args.lsat else load_test_set(TEST_SET_PATH, args.limit)
     if LOG_TO_DB:
         init_db()
-    benchmark_paths, done_ids = open_benchmarks(baselines, model_sets, lsat) if LOG_TO_BENCHMARK else ({}, {})
+    benchmark_paths, done_ids = (open_benchmarks(baselines, model_sets, args.lsat, args.resume)
+                                 if LOG_TO_BENCHMARK else ({}, {}))
 
     correct = {label: 0 for label in labels}
     problems_run = 0
